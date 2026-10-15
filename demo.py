@@ -2,6 +2,7 @@ import os    # nopep8
 import sys   # nopep8
 sys.path.append(os.path.join(os.path.dirname(__file__), 'hislam2'))   # nopep8
 import time
+import random
 import torch
 import cv2
 import re
@@ -15,6 +16,34 @@ resource.setrlimit(resource.RLIMIT_NOFILE, (100000, rlimit[1]))
 
 from tqdm import tqdm
 from torch.multiprocessing import Process, Queue
+
+# ---- gs_basic (2026-08-24): determinism flags ----
+# cuDNN: deterministic conv algorithms; benchmark=False so the autotuner cannot pick
+# a different (differently-rounded) algorithm depending on runtime load.
+torch.backends.cudnn.deterministic = True
+torch.backends.cudnn.benchmark = False
+# Pin matmul numerics across GPU generations (part of the local-vs-server split).
+torch.backends.cuda.matmul.allow_tf32 = False
+torch.backends.cudnn.allow_tf32 = False
+
+
+def seed_everything():
+    """Seed Python, NumPy, PyTorch (CPU and CUDA) and Open3D from $SEED (default 0).
+
+    Processes started with "spawn" begin with fresh RNG state, so every process
+    calls this. CUDA atomic adds (rasteriser backward, scatter ops) stay
+    order-dependent, so runs are not bit-identical even with a fixed seed.
+    """
+    import open3d as o3d
+
+    seed = int(os.environ.get("SEED", "0"))
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    torch.cuda.manual_seed_all(seed)
+    o3d.utility.random.seed(seed)
+    return seed
+
 from hi2 import Hi2
 
 
@@ -29,6 +58,7 @@ def show_image(image, depth_prior, depth, normal):
 
 def mono_stream(queue, imagedir, calib, undistort=False, cropborder=False, start=0, length=100000):
     """ image generator """
+    seed_everything()
     RES = 341 * 640
 
     calib = np.loadtxt(calib, delimiter=" ")
@@ -100,6 +130,7 @@ if __name__ == '__main__':
     args = parser.parse_args()
     os.makedirs(args.output, exist_ok=True)
     torch.multiprocessing.set_start_method('spawn')
+    print(f"seed {seed_everything()}", flush=True)
 
     hi2 = None
     queue = Queue(maxsize=8)
