@@ -137,12 +137,15 @@ if __name__ == '__main__':
     parser.add_argument("--start", type=int, default=0, help="start frame")
     parser.add_argument("--length", type=int, default=100000, help="number of frames to process")
 
+    parser.add_argument("--gt", type=str, default=None, help="optional ground-truth trajectory in TUM format, to score the run")
     parser.add_argument("--set", nargs="+", action="extend", default=[], metavar="OPTION=VALUE",
                         help="change options of config/default.yaml for this run, e.g. --set output.pose_plots=true")
 
     args = parser.parse_args()
     if args.config is None:
         parser.error("--config is required")
+    if args.gt is not None and not os.path.isfile(args.gt):
+        parser.error(f"--gt: {args.gt} not found")
     config, changes = load_run_config(args.config, args.set)
     os.makedirs(args.output, exist_ok=True)
     write_run_settings(args, config, changes)
@@ -183,5 +186,9 @@ if __name__ == '__main__':
 
     traj = hi2.terminate()
     save_trajectory(hi2, traj, args.imagedir, args.output, start=args.start)
+
+    sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "scripts"))
+    from eval_pose import evaluate
+    evaluate(args.output, args.gt, plots=config["Options"]["output"]["pose_plots"])
 
     print("Done")

@@ -38,3 +38,9 @@ All files are TUM format, camera-to-world. Comparing them shows which stage caus
 | `traj_kf_tracker.txt` | keyframes | after global BA, before 3DGS refinement | `output.save_stage_trajectories` (on) |
 | `traj_full_tracker.txt` | all | after global BA, before 3DGS refinement | `output.save_full_tracker_trajectory` (off, needs an extra pass over all frames) |
 | `traj_kf.txt`, `traj_full.txt` | keyframes, all | final result | always |
+
+## Pose evaluation
+
+`demo.py --gt <TUM file>` scores every trajectory file of the run at the end, and `scripts/eval_pose.py --output <run> --gt <TUM file> [--plots]` does the same for a finished run. Both print the table and write `results.txt` (rendering and pose metrics) and `pose_eval/summary.json`. With `output.pose_plots: true` (or `--plots`) they also draw the trajectory and the errors over time.
+
+The errors are RMSE over all associated poses, without removing outliers. Report **Sim3** for monocular runs. SE3 errors include the scale error, and the initial scale of a monocular map is arbitrary. The translation unit is that of the ground truth. Frames are matched by timestamp, with at most 0.01 difference.

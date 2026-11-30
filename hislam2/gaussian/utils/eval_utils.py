@@ -78,7 +78,7 @@ def eval_rendering(
     output["mean_lpips"] = float(np.mean(lpips_array))
     output["mean_l1"] = float(np.mean(l1_array)) if l1_array else 0
 
-    Log(f'mean psnr: {output["mean_psnr"]}, ssim: {output["mean_ssim"]}, lpips: {output["mean_lpips"]}, depth l1: {output["mean_l1"]}', tag="Eval")
+    Log(f'all mean psnr: {output["mean_psnr"]:.3f}, ssim: {output["mean_ssim"]:.3f}, lpips: {output["mean_lpips"]:.3f}, depth l1: {output["mean_l1"]:.3f}', tag="Eval")
 
     psnr_save_dir = os.path.join(save_dir, "psnr", str(iteration))
     os.makedirs(psnr_save_dir, exist_ok=True)
@@ -120,7 +120,7 @@ def eval_rendering_kf(
     output["mean_ssim"] = float(np.mean(ssim_array))
     output["mean_lpips"] = float(np.mean(lpips_array))
 
-    Log(f'kf mean psnr: {output["mean_psnr"]}, ssim: {output["mean_ssim"]}, lpips: {output["mean_lpips"]}', tag="Eval")
+    Log(f'kf  mean psnr: {output["mean_psnr"]:.3f}, ssim: {output["mean_ssim"]:.3f}, lpips: {output["mean_lpips"]:.3f}', tag="Eval")
 
     psnr_save_dir = os.path.join(save_dir, "psnr", str(iteration))
     os.makedirs(psnr_save_dir, exist_ok=True)
