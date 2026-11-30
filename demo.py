@@ -45,6 +45,7 @@ def seed_everything():
     return seed
 
 from hi2 import Hi2
+from util.config import load_run_config, print_options, write_run_settings
 
 
 def show_image(image, depth_prior, depth, normal):
@@ -127,8 +128,16 @@ if __name__ == '__main__':
     parser.add_argument("--start", type=int, default=0, help="start frame")
     parser.add_argument("--length", type=int, default=100000, help="number of frames to process")
 
+    parser.add_argument("--set", nargs="+", action="extend", default=[], metavar="OPTION=VALUE",
+                        help="change options of config/default.yaml for this run, e.g. --set output.pose_plots=true")
+
     args = parser.parse_args()
+    if args.config is None:
+        parser.error("--config is required")
+    config, changes = load_run_config(args.config, args.set)
     os.makedirs(args.output, exist_ok=True)
+    write_run_settings(args, config, changes)
+    print_options(config, changes)
     torch.multiprocessing.set_start_method('spawn')
     print(f"seed {seed_everything()}", flush=True)
 
@@ -146,7 +155,7 @@ if __name__ == '__main__':
 
         if hi2 is None:
             args.image_size = [image.shape[2], image.shape[3]]
-            hi2 = Hi2(args)
+            hi2 = Hi2(args, config)
 
         hi2.track(t, image, intrinsics=intrinsics, is_last=is_last)
 

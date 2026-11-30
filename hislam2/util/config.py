@@ -1,0 +1,121 @@
+"""Run configuration: config/default.yaml < config file (with inherit_from) < --set. See docs/options.md."""
+import copy
+import os
+import subprocess
+from pathlib import Path
+
+import yaml
+
+from util.utils import update_recursive
+
+REPO = Path(__file__).resolve().parents[2]
+DEFAULT = REPO / "config" / "default.yaml"
+
+
+def _type_ok(value, default):
+    if isinstance(default, bool):
+        return isinstance(value, bool)
+    if isinstance(default, int):
+        return isinstance(value, int) and not isinstance(value, bool)
+    if isinstance(default, float):
+        return isinstance(value, (int, float)) and not isinstance(value, bool)
+    if isinstance(default, list):
+        return isinstance(value, list) and len(value) > 0 and all(_type_ok(v, default[0]) for v in value)
+    return isinstance(value, type(default))
+
+
+def _as_default(value, default):
+    """1 is accepted where the default is 1.0, and becomes a float."""
+    if isinstance(default, float):
+        return float(value)
+    if isinstance(default, list):
+        return [_as_default(v, default[0]) for v in value]
+    return value
+
+
+def _merge_options(options, new, source, changes, defaults, path=""):
+    if not isinstance(new, dict):
+        raise SystemExit(f"{source}: Options{'.' + path if path else ''} must be a block of options, got {new!r}")
+    for key, value in new.items():
+        name = f"{path}.{key}" if path else str(key)
+        if key not in defaults:
+            known = ", ".join(defaults) or "none"
+            raise SystemExit(f"{source}: unknown option '{name}'. Known here: {known}. All options: {DEFAULT}")
+        if isinstance(defaults[key], dict):
+            _merge_options(options[key], value, source, changes, defaults[key], name)
+            continue
+        if not _type_ok(value, defaults[key]):
+            raise SystemExit(f"{source}: option '{name}' must be like {defaults[key]!r}, got {value!r} "
+                             f"(note: YAML reads 1e-5 as text, write 1.0e-5)")
+        options[key] = _as_default(value, defaults[key])
+        if options[key] == defaults[key]:
+            changes.pop(name, None)
+        else:
+            changes[name] = (options[key], source)
+
+
+def _read(path):
+    with open(path) as f:
+        return yaml.safe_load(f) or {}
+
+
+def _chain(path, seen=()):
+    """[(file, content)] from the base config to path, following inherit_from (relative to the file that names it)."""
+    path = Path(path).resolve()
+    if path in seen:
+        raise SystemExit(f"inherit_from loop at {path}")
+    content = _read(path)
+    parent = content.pop("inherit_from", None)
+    return (_chain(path.parent / parent, seen + (path,)) if parent else []) + [(path, content)]
+
+
+def load_run_config(path, overrides=()):
+    """Returns the merged config and {option: (value, source)} of everything that differs from default.yaml."""
+    defaults = _read(DEFAULT)["Options"]
+    cfg, options, changes = {}, copy.deepcopy(defaults), {}
+    for file, content in _chain(path):
+        if "Options" in content:
+            _merge_options(options, content.pop("Options") or {}, file.name, changes, defaults)
+        update_recursive(cfg, content)
+    for item in overrides or ():
+        name, sep, text = item.partition("=")
+        if not sep:
+            raise SystemExit(f"--set needs option=value, got '{item}'")
+        new = yaml.safe_load(text)
+        for key in reversed(name.split(".")):
+            new = {key: new}
+        _merge_options(options, new, "--set", changes, defaults)
+    _check_ranges(options)
+    cfg["Options"] = options
+    return cfg, changes
+
+
+def _check_ranges(o):
+    """Values that would break a run in a way that is hard to trace back."""
+
+
+def print_options(cfg, changes):
+    on = [k for k, v in cfg["Options"].items() if isinstance(v, dict) and v.get("enabled")]
+    print(f"[options] enabled: {', '.join(on) or 'none'}", flush=True)
+    for name, (value, source) in changes.items():
+        print(f"[options] {name} = {value}   ({source})", flush=True)
+
+
+def _git(*args):
+    try:
+        return subprocess.run(["git", "-C", str(REPO), *args], capture_output=True, text=True, check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+
+def write_run_settings(args, cfg, changes):
+    """<output>/run_settings.yaml: arguments, seed, code version and the complete merged config of this run."""
+    status = _git("status", "--porcelain", "--untracked-files=no", "--ignore-submodules=all")
+    out = {"args": {k: v for k, v in vars(args).items() if isinstance(v, (str, int, float, bool, list, type(None)))},
+           "seed": int(os.environ.get("SEED", "0")),
+           "git": {"commit": _git("rev-parse", "HEAD"), "version": _git("describe", "--tags", "--always"),
+                   "uncommitted_changes": None if status is None else status.splitlines()},
+           "options_changed": {k: {"value": v, "source": s} for k, (v, s) in changes.items()},
+           "config": copy.deepcopy(cfg)}
+    with open(Path(args.output) / "run_settings.yaml", "w") as f:
+        yaml.safe_dump(out, f, sort_keys=False)

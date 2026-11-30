@@ -1,0 +1,5 @@
+# All options of this repository, with their default values. Every config file inherits this file automatically and
+# lists only the values it changes, under the same names. For a single run, use:
+#   python demo.py ... --set output.pose_plots=true
+# Unknown names and wrong types stop the run. Explanations: docs/options.md
+Options: {}

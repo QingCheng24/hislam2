@@ -9,7 +9,6 @@ from motion_filter import MotionFilter
 from track_frontend import TrackFrontend
 from track_backend import TrackBackend
 from util.trajectory_filler import PoseTrajectoryFiller
-from util.utils import load_config
 
 from collections import OrderedDict
 from torch.multiprocessing import Process, Queue
@@ -18,10 +17,10 @@ from pgo_buffer import PGOBuffer
 
 
 class Hi2:
-    def __init__(self, args):
+    def __init__(self, args, config):
         super(Hi2, self).__init__()
         self.load_weights(args.weights)
-        self.config = config = load_config(args.config)
+        self.config = config
         self.args = args
         self.images = {}
 
