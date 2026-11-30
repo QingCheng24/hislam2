@@ -108,6 +108,15 @@ def save_trajectory(hi2, traj_full, imagedir, output, start=0):
         ttraj_full = np.concatenate([tstamps_full[:len(traj_full)], traj_full], axis=1)
         np.savetxt(f"{output}/traj_full.txt", ttraj_full)
 
+    # the same trajectories after earlier stages, see options output.save_*
+    for name, poses in (("frontend", hi2.poses_frontend), ("tracker", hi2.poses_tracker)):
+        if poses is not None:
+            wc = lietorch.SE3(poses).inv().data.cpu().numpy()
+            np.savetxt(f"{output}/traj_kf_{name}.txt", np.concatenate([tstamps_kf, wc], axis=1))
+    if hi2.traj_full_tracker is not None:
+        full = hi2.traj_full_tracker
+        np.savetxt(f"{output}/traj_full_tracker.txt", np.concatenate([tstamps_full[:len(full)], full], axis=1))
+
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()

@@ -27,3 +27,14 @@ python demo.py ... --set output.pose_plots=true output.save_full_tracker_traject
 ## What a run records
 
 Every run prints its enabled options and every value that differs from `default.yaml`, with its source. It also writes `run_settings.yaml` to the output folder: the command-line arguments, the seed, the git commit, uncommitted files and the complete merged config. State this commit or tag when you report numbers.
+
+## Trajectory files
+
+All files are TUM format, camera-to-world. Comparing them shows which stage causes an error.
+
+| File | Frames | Stage | Option |
+|---|---|---|---|
+| `traj_kf_frontend.txt` | keyframes | before global BA, including the keyframes inserted at the end of the sequence | `output.save_stage_trajectories` (on) |
+| `traj_kf_tracker.txt` | keyframes | after global BA, before 3DGS refinement | `output.save_stage_trajectories` (on) |
+| `traj_full_tracker.txt` | all | after global BA, before 3DGS refinement | `output.save_full_tracker_trajectory` (off, needs an extra pass over all frames) |
+| `traj_kf.txt`, `traj_full.txt` | keyframes, all | final result | always |

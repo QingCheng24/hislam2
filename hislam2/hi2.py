@@ -36,6 +36,9 @@ class Hi2:
         # backend process
         self.backend = TrackBackend(self.net, self.video, config["Tracking"]["backend"])
 
+        # poses saved per stage, see terminate
+        self.poses_frontend = self.poses_tracker = self.traj_full_tracker = None
+
         # 3dgs
         self.gs = GSBackEnd(config, self.args.output, args.gsvis)
 
@@ -145,6 +148,9 @@ class Hi2:
 
         # global bundle adjustment
         poses_pre = self.video.poses[:self.video.counter.value].clone()
+        output_opt = self.config["Options"]["output"]
+        if output_opt["save_stage_trajectories"]:
+            self.poses_frontend = poses_pre.clone()
         self.backend(4)
         self.backend(8)
         del self.backend
@@ -155,6 +161,11 @@ class Hi2:
 
         # final refinement
         self.call_gs(torch.arange(0, self.video.counter.value, device='cuda'), dposes, dscale)
+        if output_opt["save_stage_trajectories"]:
+            self.poses_tracker = poses_pos.clone()
+        if output_opt["save_full_tracker_trajectory"]:
+            # after call_gs: the filler upsamples the keyframe depths again
+            self.traj_full_tracker = self.traj_filler(self.images).inv().data.cpu().numpy()
         updated_poses = self.gs.finalize()
         self.video.poses[:self.video.counter.value] = torch.tensor(updated_poses[:,1:])
 
