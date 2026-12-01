@@ -15,6 +15,7 @@ Options:
   output:
     save_stage_trajectories: true         # keyframe poses after the frontend and after global BA
     save_full_tracker_trajectory: false   # all frames after global BA, before 3DGS refinement (extra filler pass)
+    export_depths: false                  # keyframe depths: aligned prior, before and after global BA
     record_3dgs: false                    # record everything 3DGS receives, for scripts/gs_replay.py (large)
     pose_plots: false                     # with --gt: trajectory and error plots in <output>/pose_eval
 

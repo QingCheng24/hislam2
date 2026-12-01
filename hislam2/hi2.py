@@ -8,6 +8,8 @@ from depth_video import DepthVideo
 from motion_filter import MotionFilter
 from track_frontend import TrackFrontend
 from track_backend import TrackBackend
+from util.depth_export import export_depths
+from geom.ba import get_prior_depth_aligned
 from util.trajectory_filler import PoseTrajectoryFiller
 
 from collections import OrderedDict
@@ -113,6 +115,16 @@ class Hi2:
         if len(viz_idx):
             self.call_gs(viz_idx)
 
+    def export_depths(self, name, prior=False):
+        n = self.video.counter.value
+        frames = self.video.tstamp[:n].long().tolist()
+        if prior:
+            depths = (1. / get_prior_depth_aligned(self.video.disps_prior_up[i][None].cuda(), self.video.dscales[i][None])[0][0].cpu().numpy()
+                      for i in range(n))
+        else:
+            depths = (1. / self.video.disps_up[i].numpy() for i in range(n))
+        export_depths(f"{self.args.output}/renders/{name}", frames, depths)
+
     def terminate(self):
         """ terminate the visualization process, return poses [t, q] """
         self.video.ready.value = 1
@@ -122,6 +134,11 @@ class Hi2:
                 self.call_gs(torch.arange(0, self.video.counter.value, device='cuda'), dposes, dscale)
             self.mp_backend.terminate()
         del self.frontend
+
+        export = self.config["Options"]["output"]["export_depths"]
+        if export:
+            self.export_depths("depth_prior", prior=True)
+            self.export_depths("depth_frontend")
 
         # check if new keyframes need to be added
         deltas = np.add.accumulate(self.filterx.deltas)
@@ -166,6 +183,8 @@ class Hi2:
         poses_pos = self.video.poses[:self.video.counter.value].clone()
         dposes = SE3(poses_pos).inv() * SE3(poses_pre)
         dscale = torch.ones(self.video.counter.value, 1)
+        if export:
+            self.export_depths("depth_ba")
         torch.cuda.empty_cache()
 
         # final refinement

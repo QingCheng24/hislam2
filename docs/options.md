@@ -71,3 +71,14 @@ The numbers `large_residual_px`, `confident_weight` and `loop_min_gap` only set 
 ## Record and replay 3DGS
 
 `output.record_3dgs: true` stores everything the map receives in `<output>/gs_record` (several GB for long sequences). `scripts/gs_replay.py` then trains the map again without tracking, which makes it fast to compare mapping options on exactly the same poses and depths. Repeat replays before trusting small differences, they are not bit-identical.
+
+## Depth export
+
+`output.export_depths: true` writes the keyframe depth maps next to the rendered ones, named by frame index. All are 16-bit PNG with depth = value / 6553.5 in map units, so depths above 10 are cut off.
+
+| Folder | Depth |
+|---|---|
+| `renders/depth_prior` | Omnidata prior, aligned with the estimated scales |
+| `renders/depth_frontend` | at the end of tracking, before global BA |
+| `renders/depth_ba` | after global BA, before 3DGS refinement |
+| `renders/depth_after_opt` | rendered from the final map (always written) |
