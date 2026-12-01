@@ -143,3 +143,15 @@ All are off by default. The evidence comes from light-field sequences (LiFMCR), 
 **Cost and interactions:** None worth noting. It changes which edges the frontend selects for the new keyframe, because they depend on its pose.
 
 **Evidence:** Part of the final system on LiFMCR, no isolated gain measured. From hi-slam-lf `82c619f`.
+
+## view_dependent_color
+
+**What it does:** Every Gaussian gets spherical harmonics coefficients, so its colour can depend on the viewing direction. They are optimised only in the final refinement. Without it, the colour is the same from all directions.
+
+**When to use it:** Rendering quality matters and the scene has reflections or highlights. Poses and tracking are not affected before the refinement.
+
+**Parameters:** `sh_degree` (3, from 1 to 3). Degree 3 stores 45 more values per Gaussian.
+
+**Cost and interactions:** More GPU memory and a larger `3dgs_final.ply`. Do not compare rendering numbers of runs with and without it as if they were the same method.
+
+**Evidence:** +1.1 to +1.3 dB held-out PSNR on two LiFMCR sequences, poses unchanged. From hi-slam-lf `0c05a8e`.

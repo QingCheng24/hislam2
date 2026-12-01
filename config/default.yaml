@@ -46,6 +46,11 @@ Options:
     enabled: false
     max_gap_ratio: 3.0           # upper limit for (new frame gap) / (previous frame gap), which scales the motion
 
+  # View-dependent colour (spherical harmonics) in the final refinement.
+  view_dependent_color:
+    enabled: false
+    sh_degree: 3                 # 1 to 3
+
   # ---- Outputs ----------------------------------------------------------------------------------------------
   output:
     save_stage_trajectories: true         # keyframe poses after the frontend and after global BA

@@ -32,7 +32,10 @@ class GSBackEnd(mp.Process):
         self.opt_params = munchify(config["opt_params"])
         self.config["Training"]["monocular"] = False
 
-        self.gaussians = GaussianModel(sh_degree=0, config=self.config)
+        # coefficients are allocated from the start, they are used from the final refinement on
+        view_color = self.config["Options"]["view_dependent_color"]
+        self.sh_degree = view_color["sh_degree"] if view_color["enabled"] else 0
+        self.gaussians = GaussianModel(sh_degree=self.sh_degree, config=self.config)
         self.gaussians.init_lr(6.0)
         self.gaussians.training_setup(self.opt_params)
         self.background = torch.tensor([0, 0, 0], dtype=torch.float32, device="cuda")
@@ -295,6 +298,7 @@ class GSBackEnd(mp.Process):
 
     def color_refinement(self, iteration_total):
         Log("Starting color refinement")
+        self.gaussians.active_sh_degree = self.sh_degree
 
         opt_params = []
         for view in self.viewpoints.values():
