@@ -126,6 +126,7 @@ class DepthVideo:
             self.disps_prior[ix+n:self.counter.value+n] = self.disps_prior[ix:self.counter.value].clone()
             self.disps_up[ix+n:self.counter.value+n] = self.disps_up[ix:self.counter.value].clone()
             self.disps_prior_up[ix+n:self.counter.value+n] = self.disps_prior_up[ix:self.counter.value].clone()
+            self.dscales[ix+n:self.counter.value+n] = self.dscales[ix:self.counter.value].clone()
             self.intrinsics[ix+n:self.counter.value+n] = self.intrinsics[ix:self.counter.value].clone()
             self.normals[ix+n:self.counter.value+n] = self.normals[ix:self.counter.value].clone()
             self.fmaps[ix+n:self.counter.value+n] = self.fmaps[ix:self.counter.value].clone()

@@ -164,6 +164,7 @@ class FactorGraph:
             self.video.disps_up[ix] = self.video.disps_up[ix+1]
             self.video.disps_prior[ix] = self.video.disps_prior[ix+1]
             self.video.disps_prior_up[ix] = self.video.disps_prior_up[ix+1]
+            self.video.dscales[ix] = self.video.dscales[ix+1]
             self.video.intrinsics[ix] = self.video.intrinsics[ix+1]
             self.video.normals[ix] = self.video.normals[ix+1]
             self.video.nets[ix] = self.video.nets[ix+1]
