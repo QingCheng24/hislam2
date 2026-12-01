@@ -155,3 +155,15 @@ All are off by default. The evidence comes from light-field sequences (LiFMCR), 
 **Cost and interactions:** More GPU memory and a larger `3dgs_final.ply`. Do not compare rendering numbers of runs with and without it as if they were the same method.
 
 **Evidence:** +1.1 to +1.3 dB held-out PSNR on two LiFMCR sequences, poses unchanged. From hi-slam-lf `0c05a8e`.
+
+## long_refinement
+
+**What it does:** The final refinement runs `steps_per_kf` times the number of keyframes, but never fewer steps than `opt_params.position_lr_max_steps` of the dataset config. Keyframe poses are optimised only in the first `pose_steps` steps. Exposure is optimised throughout.
+
+**When to use it:** Best rendering quality, when time is less important.
+
+**Parameters:** `steps_per_kf` (400). `pose_steps` (15000). A long refinement without frozen poses lost several dB, because the keyframe poses kept drifting, so do not raise `pose_steps` far above the default.
+
+**Cost and interactions:** The Replica config refines for only 2000 steps, so 400 steps per keyframe is many times slower there. Use [record and replay](#record-and-replay-3dgs) to try values without tracking again.
+
+**Evidence:** +0.6 to +0.9 dB held-out PSNR on top of `view_dependent_color`, in replays of two LiFMCR sequences, not confirmed in a full SLAM run. From hi-slam-lf `5a40761`.

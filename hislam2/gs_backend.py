@@ -146,6 +146,11 @@ class GSBackEnd(mp.Process):
                     gtdepth=viewpoint.depth.numpy()))
 
     def finalize(self):
+        opt = self.config["Options"]["long_refinement"]
+        if opt["enabled"]:
+            # the position learning rate decays over max_steps
+            self.gaussians.max_steps = max(self.gaussians.max_steps, opt["steps_per_kf"] * len(self.viewpoints))
+            Log(f"Final refinement: {self.gaussians.max_steps} steps for {len(self.viewpoints)} keyframes, poses frozen after {opt['pose_steps']}")
         self.color_refinement(iteration_total=self.gaussians.max_steps)
         self.gaussians.save_ply(f'{self.save_dir}/3dgs_final.ply')
 
@@ -321,6 +326,8 @@ class GSBackEnd(mp.Process):
                         "name": "exposure_b_{}".format(view.uid)})
         self.keyframe_optimizers = torch.optim.Adam(opt_params)
 
+        long_opt = self.config["Options"]["long_refinement"]
+        pose_steps = long_opt["pose_steps"] if long_opt["enabled"] else iteration_total
         for iteration in (pbar := trange(1, iteration_total + 1)):
             viewpoint_idx_stack = list(self.viewpoints.keys())
             viewpoint_cam_idx = viewpoint_idx_stack.pop(random.randint(0, len(viewpoint_idx_stack) - 1))
@@ -342,9 +349,14 @@ class GSBackEnd(mp.Process):
                 self.gaussians.optimizer.zero_grad(set_to_none=True)
                 lr = self.gaussians.update_learning_rate(iteration)
 
+                freeze = iteration > pose_steps
+                if freeze:
+                    # Adam skips parameters without gradient, exposure is still optimised
+                    viewpoint_cam.cam_rot_delta.grad = viewpoint_cam.cam_trans_delta.grad = None
                 self.keyframe_optimizers.step()
                 self.keyframe_optimizers.zero_grad(set_to_none=True)
-                update_pose(viewpoint_cam)
+                if not freeze:
+                    update_pose(viewpoint_cam)
 
             if self.use_gui and iteration % 50 == 0:
                 self.q_main2vis.put(gui_utils.GaussianPacket(gaussians=clone_obj(self.gaussians)))

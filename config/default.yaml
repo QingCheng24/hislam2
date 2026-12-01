@@ -51,6 +51,12 @@ Options:
     enabled: false
     sh_degree: 3                 # 1 to 3
 
+  # Longer final refinement: max(opt_params.position_lr_max_steps, steps_per_kf x keyframes) steps.
+  long_refinement:
+    enabled: false
+    steps_per_kf: 400
+    pose_steps: 15000            # keyframe poses are frozen after this many steps
+
   # ---- Outputs ----------------------------------------------------------------------------------------------
   output:
     save_stage_trajectories: true         # keyframe poses after the frontend and after global BA

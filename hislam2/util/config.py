@@ -119,6 +119,8 @@ def _check_ranges(o):
     need(all(len(a) == 3 for a in o["global_step_check"]["schedule"]), "global_step_check.schedule needs [lm, ep, depth factor] per attempt")
     need(o["pose_prediction"]["max_gap_ratio"] > 0, "pose_prediction.max_gap_ratio must be above 0")
     need(1 <= o["view_dependent_color"]["sh_degree"] <= 3, "view_dependent_color.sh_degree must be 1, 2 or 3")
+    need(o["long_refinement"]["steps_per_kf"] >= 1 and o["long_refinement"]["pose_steps"] >= 0,
+         "long_refinement needs steps_per_kf >= 1 and pose_steps >= 0")
     need(o["robust_loss"]["delta_px"] > 0, "robust_loss.delta_px must be above 0")
 
 
