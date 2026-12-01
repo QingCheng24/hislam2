@@ -28,10 +28,27 @@ class TrackFrontend:
         self.frontend_radius = config["frontend_radius"]
         self.video.mono_depth_alpha = config["mono_depth_alpha"]
 
+    def __predict_newest(self):
+        """ option pose_prediction: start the newest keyframe at the constant-velocity prediction """
+        opt = self.video.config["Options"]["pose_prediction"]
+        k = self.t1 - 1
+        ts = self.video.tstamp[k-2:k+1].double().tolist()
+        gap_prev, gap_new = ts[1] - ts[0], ts[2] - ts[1]
+        if gap_prev <= 0 or gap_new <= 0:
+            return
+        s = min(gap_new / gap_prev, opt["max_gap_ratio"])
+        A, B = SE3(self.video.poses[k-2][None]), SE3(self.video.poses[k-1][None])     # world to camera
+        pred = SE3.exp(s * (B * A.inv()).log()) * B
+        with self.video.get_lock():
+            self.video.poses[k] = pred.data[0]
+
     def __update(self, is_last):
         """ add edges, perform update """
 
         self.t1 += 1
+
+        if self.video.config["Options"]["pose_prediction"]["enabled"] and self.t1 >= 4:
+            self.__predict_newest()
 
         if self.graph.corr is not None:
             self.graph.rm_factors(self.graph.age > self.max_age, store=True)

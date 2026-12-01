@@ -41,6 +41,11 @@ Options:
       - [1.0e-3, 1.0, 100.0]
       - [1.0e-2, 10.0, 1000.0]
 
+  # Start a new keyframe at the pose predicted by constant velocity, not at the previous keyframe's pose.
+  pose_prediction:
+    enabled: false
+    max_gap_ratio: 3.0           # upper limit for (new frame gap) / (previous frame gap), which scales the motion
+
   # ---- Outputs ----------------------------------------------------------------------------------------------
   output:
     save_stage_trajectories: true         # keyframe poses after the frontend and after global BA

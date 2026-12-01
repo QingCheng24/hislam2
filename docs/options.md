@@ -131,3 +131,15 @@ All are off by default. The evidence comes from light-field sequences (LiFMCR), 
 **Cost and interactions:** Two extra reprojections of all edges per step, and a copy of all poses and depths. Every attempt is printed with `[gbastep]`.
 
 **Evidence:** See `frontend_step_check`. From hi-slam-lf `a9c2d3c`.
+
+## pose_prediction
+
+**What it does:** A new keyframe starts at the pose predicted from the motion between the two previous keyframes, scaled by the ratio of the frame gaps. Without it, a new keyframe starts at the previous keyframe's pose.
+
+**When to use it:** Fast camera motion.
+
+**Parameters:** `max_gap_ratio` (3.0) limits the scaling, so that a long gap after a short one cannot extrapolate too far.
+
+**Cost and interactions:** None worth noting. It changes which edges the frontend selects for the new keyframe, because they depend on its pose.
+
+**Evidence:** Part of the final system on LiFMCR, no isolated gain measured. From hi-slam-lf `82c619f`.
