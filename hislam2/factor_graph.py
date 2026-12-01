@@ -171,6 +171,9 @@ class FactorGraph:
             self.video.inps[ix] = self.video.inps[ix+1]
             self.video.fmaps[ix] = self.video.fmaps[ix+1]
 
+        if hasattr(self.video, 'pgobuf'):
+            self.video.pgobuf.on_keyframe_removed(ix)
+
         m = (self.ii_inac == ix) | (self.jj_inac == ix)
         self.ii_inac[self.ii_inac >= ix] -= 1
         self.jj_inac[self.jj_inac >= ix] -= 1

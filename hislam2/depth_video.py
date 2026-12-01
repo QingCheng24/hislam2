@@ -244,6 +244,7 @@ class DepthVideo:
 
     def cuda_pgba(self, target, weight, eta, ii, jj, t0=1, t1=None, itrs=2, lm=1e-4, ep=0.1, verbose=False):
         from geom.ba import pose_retr
+        from util.utils import Log
 
         poses = Sim3(self.poses_sim3[:t1][None])
 
@@ -256,7 +257,14 @@ class DepthVideo:
         infos = infos.unsqueeze(2).expand(*infos.size(), infos.shape[-1]) * torch.eye(infos.shape[-1], device='cuda')[None]
         infos[torch.isnan(infos) | torch.isinf(infos)] = 0.
 
-        for _ in range(itrs):
+        # a non-finite pose times zero information is still NaN in Hsp and vsp, so such constraints are dropped
+        bad = ~torch.isfinite(rel_poses[0]).all(dim=1)
+        if bool(bad.any()):
+            iip, jjp, rel_poses, infos = iip[~bad], jjp[~bad], rel_poses[:, ~bad], infos[~bad]
+            Log(f"{int(bad.sum())} of {rel_N} relative-pose constraints dropped, not finite", tag="PGBA")
+
+        for it in range(itrs):
+            disps_backup = self.disps.clone()
             Hsp, vsp, pchi2, pchi2_scaled = global_relative_posesim3_constraints(iip, jjp, poses, rel_poses, infos, pw=1e-3)
 
             ht, wd = self.disps.shape[1:]
@@ -264,7 +272,13 @@ class DepthVideo:
                                 target.view(-1, ht, wd, 2).permute(0,3,1,2).contiguous(),
                                 weight.view(-1, ht, wd, 2).permute(0,3,1,2).contiguous(), eta,
                                 Hsp, vsp, ii, jj, iip, jjp, t0, t1, lm, ep)
-            # print(dx.mean(), dz.mean())
+            # The kernel changes the depths even when the Cholesky factorization fails, for which it returns dx = 0.
+            # A failed or non-finite step is undone and ends this call.
+            finite = bool(torch.isfinite(dx).all()) and bool(torch.isfinite(self.disps[:t1]).all())
+            if not finite or (dx.numel() and not bool(dx.any())):
+                self.disps[:] = disps_backup
+                Log(f"step {it} undone: {'failed solve' if finite else 'not finite'}", tag="PGBA")
+                break
             poses = pose_retr(poses, dx[None], torch.arange(t0, t1))
 
         self.poses_sim3[:t1] = poses.data

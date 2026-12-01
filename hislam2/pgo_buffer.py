@@ -80,6 +80,32 @@ class PGOBuffer:
         self.kfs = set()
         self.lcii = torch.as_tensor([], dtype=torch.long, device='cuda')
         self.lcjj = torch.as_tensor([], dtype=torch.long, device='cuda')
+        # frame ids of the loop candidates: slots can shift before the main process reads them
+        self.lcti = torch.as_tensor([], dtype=torch.long, device='cuda')
+        self.lctj = torch.as_tensor([], dtype=torch.long, device='cuda')
+
+    def on_keyframe_removed(self, ix):
+        """ slot ix left the buffer: constraints on it go, the slots above it move down by one """
+        n = self.rel_N.value
+        if n == 0:
+            return
+        ii, jj = self.rel_ii[:n], self.rel_jj[:n]
+        keep = (ii != ix) & (jj != ix)
+        ii[ii > ix] -= 1
+        jj[jj > ix] -= 1
+        m = int(keep.sum())
+        if m < n:
+            for t in (self.rel_ii, self.rel_jj, self.rel_poses, self.rel_covs, self.rel_valid_percent):
+                t[:m] = t[:n][keep].clone()
+            self.rel_N.value = m
+
+    def _slots_of_frames(self, lcti, lctj):
+        """ current slots of loop candidates given as frame ids, pairs with a removed keyframe are dropped """
+        tst = self.video.tstamp[:self.video.counter.value].long()
+        a = torch.searchsorted(tst, lcti).clamp(max=tst.numel() - 1)
+        b = torch.searchsorted(tst, lctj).clamp(max=tst.numel() - 1)
+        ok = (tst[a] == lcti) & (tst[b] == lctj)
+        return a[ok], b[ok]
 
     @torch.cuda.amp.autocast(enabled=False)
     def add_rel_poses(self, ii, jj, target, weight):
@@ -95,19 +121,23 @@ class PGOBuffer:
         poses = SE3(self.video.poses[:t1][None])
         rel_poses = poses[:, jj] * poses[:, ii].inv()
 
-        for _ in range(4):
-            coords, valid, (_, Jj, _) = pops.projective_transform(
-                poses, self.video.disps[None], self.video.intrinsics[None], ii, jj, jacobian=True)
-            r = (target - coords).view(1, N, -1, 1)
-            w = .001 * (valid * weight).view(1, N, -1, 1)
-            Jj = Jj.reshape(1, N, -1, 6)
-            wJjT = (w * Jj).transpose(2, 3)
-            Hjj = torch.matmul(wJjT, Jj) + 1e-4*torch.eye(6, device='cuda')[None, None]
-            vj = torch.matmul(wJjT, r)
+        # one Gauss-Newton step from the current poses, using pixels that project into the image
+        coords, valid, (_, Jj, _) = pops.projective_transform(
+            poses, self.video.disps[None], self.video.intrinsics[None], ii, jj, jacobian=True)
+        ht, wd = self.video.disps.shape[1:]
+        x, y = coords[..., 0], coords[..., 1]
+        inside = torch.isfinite(x) & torch.isfinite(y) & (x >= 0) & (x <= wd - 1) & (y >= 0) & (y <= ht - 1)
+        valid = valid * inside.float()[..., None]
+        r = torch.nan_to_num(target - coords, nan=0.0, posinf=0.0, neginf=0.0).view(1, N, -1, 1)
+        w = .001 * (valid * weight).view(1, N, -1, 1)
+        Jj = Jj.reshape(1, N, -1, 6)
+        wJjT = (w * Jj).transpose(2, 3)
+        Hjj = torch.matmul(wJjT, Jj) + 1e-4*torch.eye(6, device='cuda')[None, None]
+        vj = torch.matmul(wJjT, r)
 
-            Hinv = torch.linalg.inv(Hjj)
-            dx = Hinv @ vj
-            rel_poses = rel_poses.retr(dx.squeeze(-1))
+        Hinv = torch.linalg.inv(Hjj)
+        dx = Hinv @ vj
+        rel_poses = rel_poses.retr(dx.squeeze(-1))
 
         V = Jj @ dx - r
         sig2 = (w * V).transpose(2, 3) @ V
@@ -124,7 +154,12 @@ class PGOBuffer:
 
     def _pgba(self, LC_data):
         start_time = time.time()
-        lcii, lcjj = LC_data['lcii'], LC_data['lcjj']
+        n_pairs = len(LC_data['lcti'])
+        lcii, lcjj = self._slots_of_frames(LC_data['lcti'], LC_data['lctj'])
+        if len(lcii) < n_pairs:
+            Log(f"{n_pairs - len(lcii)} of {n_pairs} loop pairs dropped, their keyframe was removed", tag="PGBA")
+        if len(lcii) == 0:
+            return False
         graph = FactorGraph(self.video, self.net.update, corr_impl="volume", max_factors=-1)
         ii, jj = torch.cat((lcii, lcjj, self.frontend.graph.ii)), torch.cat((lcjj, lcii, self.frontend.graph.jj))
         graph.add_factors(ii, jj)
@@ -164,7 +199,8 @@ class PGOBuffer:
 
         if LC_data:
             poses_pre = self.video.poses[:self.video.counter.value].clone()
-            self._pgba(LC_data)
+            if self._pgba(LC_data) is False:
+                return None, None
             poses_pos = self.video.poses[:self.video.counter.value].clone()
             dposes = SE3(poses_pos).inv() * SE3(poses_pre)
             dscale = self.video.poses_sim3[:self.video.counter.value, -1:]
@@ -178,6 +214,8 @@ class PGOBuffer:
     def reset(self):
         self.lcii = torch.as_tensor([], dtype=torch.long, device='cuda')
         self.lcjj = torch.as_tensor([], dtype=torch.long, device='cuda')
+        self.lcti = torch.as_tensor([], dtype=torch.long, device='cuda')
+        self.lctj = torch.as_tensor([], dtype=torch.long, device='cuda')
 
     def search_lc_candidate(self, hist, kx):
         ii = torch.arange(0, hist, device='cuda')
@@ -193,8 +231,11 @@ class PGOBuffer:
 
             ls = oris < 120
             if np.sum(ls) > 0:
-                self.lcii = torch.cat([self.lcii, ii[ls==True][:10]])
-                self.lcjj = torch.cat([self.lcjj, jj[ls==True][:10]])
+                ii, jj = ii[ls==True][:10], jj[ls==True][:10]
+                self.lcii = torch.cat([self.lcii, ii])
+                self.lcjj = torch.cat([self.lcjj, jj])
+                self.lcti = torch.cat([self.lcti, self.video.tstamp[ii].long()])
+                self.lctj = torch.cat([self.lctj, self.video.tstamp[jj].long()])
 
     @torch.no_grad()
     def spin(self):
@@ -209,9 +250,9 @@ class PGOBuffer:
 
             wait_long = len(self.lcjj) > 0 and (kx - self.lcjj[0]) > 3
             if self.lcii.shape[0] > 24 or wait_long:
-                self.LC_data_queue.put({'lcii': self.lcii, 'lcjj': self.lcjj})
+                self.LC_data_queue.put({'lcti': self.lcti, 'lctj': self.lctj})
                 self.reset()
                 self.kfs.update({kx+1, kx+2})
 
         if self.lcii.shape[0] > 0:
-            self.LC_data_queue.put({'lcii': self.lcii, 'lcjj': self.lcjj})
+            self.LC_data_queue.put({'lcti': self.lcti, 'lctj': self.lctj})
