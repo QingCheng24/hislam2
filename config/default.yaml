@@ -11,6 +11,12 @@ Options:
   mapping:
     max_depth: 100.0             # depth range of new Gaussians, in map units
 
+  # ---- Optional features, off by default --------------------------------------------------------------------------
+  # Down-weight stored frontend edges that disagree with the current poses.
+  robust_loss:
+    enabled: false
+    delta_px: 0.3                # residual (1/8-resolution px) above which a pixel is down-weighted, smaller = stronger
+
   # ---- Outputs ----------------------------------------------------------------------------------------------
   output:
     save_stage_trajectories: true         # keyframe poses after the frontend and after global BA

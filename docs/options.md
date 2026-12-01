@@ -82,3 +82,28 @@ The numbers `large_residual_px`, `confident_weight` and `loop_min_gap` only set 
 | `renders/depth_frontend` | at the end of tracking, before global BA |
 | `renders/depth_ba` | after global BA, before 3DGS refinement |
 | `renders/depth_after_opt` | rendered from the final map (always written) |
+
+# Optional features
+
+All are off by default. The evidence comes from light-field sequences (LiFMCR), where they were developed. None has been evaluated on monocular benchmarks yet, so compare with and without before relying on one.
+
+| Option | Stage | What it does |
+|---|---|---|
+| [`robust_loss`](#robust_loss) | frontend BA | down-weights old edges that disagree with the current poses |
+| [`frontend_step_check`](#frontend_step_check) | frontend BA | undoes BA steps that raise the residual |
+| [`global_step_check`](#global_step_check) | global BA | undoes and retries failed or harmful steps |
+| [`pose_prediction`](#pose_prediction) | frontend | starts new keyframes from a constant-velocity prediction |
+| [`view_dependent_color`](#view_dependent_color) | 3DGS refinement | lets the colour depend on the viewing direction |
+| [`long_refinement`](#long_refinement) | 3DGS refinement | refines longer, with poses frozen after a while |
+
+## robust_loss
+
+**What it does:** Before each frontend BA, the stored (inactive) edges get a Huber weight. Pixels whose reprojection residual is above `delta_px` are multiplied by `delta_px / residual`. Active edges are unchanged, because the network predicts them again in every update.
+
+**When to use it:** Tracking jumps or drifts after a blurred or blank stretch, when old edges pull the poses the wrong way.
+
+**Parameters:** `delta_px` (0.3, pixels at 1/8 resolution, above 0). Smaller values down-weight more pixels.
+
+**Cost and interactions:** One extra reprojection per BA call. `frontend_step_check` measures its residual with these weights.
+
+**Evidence:** Failed runs fell from 16 to 8 of 84 on LiFMCR. From hi-slam-lf `47844af`.

@@ -111,6 +111,7 @@ def _check_ranges(o):
         if not ok:
             raise SystemExit(f"Options: {text}")
     need(o["global_ba"]["fixed_poses"] >= 2, "global_ba.fixed_poses must be at least 2, otherwise the scale of the map is free")
+    need(o["robust_loss"]["delta_px"] > 0, "robust_loss.delta_px must be above 0")
 
 
 def print_options(cfg, changes):

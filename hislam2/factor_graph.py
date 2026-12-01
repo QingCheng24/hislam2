@@ -230,6 +230,14 @@ class FactorGraph:
 
             damping = .2 * self.damping[torch.unique(ii)].contiguous() + EP
 
+            robust = self.opt["robust_loss"]
+            if robust["enabled"] and use_inactive and not motion_only:
+                n_inactive = int(m.sum())     # the inactive edges come first
+                if n_inactive:
+                    coords_inac, _ = self.video.reproject(ii[:n_inactive], jj[:n_inactive])
+                    weight = weight.clone()
+                    weight[:, :n_inactive] *= self.huber(target[:, :n_inactive] - coords_inac, robust["delta_px"])
+
             edge_log = self.opt["debug"]["edge_log"] and not motion_only
             if edge_log:
                 coords_before, _ = self.video.reproject(ii, jj)
@@ -245,6 +253,13 @@ class FactorGraph:
                 self.video.debug_log.edges(self, ii, jj, target, weight, coords_before, t0, n_inactive)
 
         self.age += 1
+
+    @staticmethod
+    @torch.no_grad()
+    def huber(residual, delta):
+        """ Huber weight min(1, delta / |residual|) per pixel, residual is (..., 2) and the weight (..., 1) """
+        r = torch.nan_to_num(residual.norm(dim=-1, keepdim=True), nan=1e6, posinf=1e6)
+        return delta / r.clamp(min=delta)
 
 
     @torch.cuda.amp.autocast(enabled=False)
