@@ -148,8 +148,13 @@ if __name__ == '__main__':
         parser.error(f"--gt: {args.gt} not found")
     config, changes = load_run_config(args.config, args.set)
     os.makedirs(args.output, exist_ok=True)
-    write_run_settings(args, config, changes)
     print_options(config, changes)
+    if config["Options"]["output"]["pose_plots"] and args.gt is None:
+        print("[options] output.pose_plots needs --gt, no plots will be drawn", flush=True)
+    # files of an earlier run in this folder that this run may not write
+    for name in ("kf_frontend", "kf_tracker", "full_tracker"):
+        if os.path.exists(f"{args.output}/traj_{name}.txt"):
+            os.remove(f"{args.output}/traj_{name}.txt")
     torch.multiprocessing.set_start_method('spawn')
     print(f"seed {seed_everything()}", flush=True)
 
@@ -160,6 +165,7 @@ if __name__ == '__main__':
 
     N = len(os.listdir(args.imagedir))
     args.buffer = min(1000, N // 10 + 150) if args.buffer < 0 else args.buffer
+    write_run_settings(args, config, changes)
     pbar = tqdm(range(N), desc="Processing keyframes")
     while 1:
         (t, image, intrinsics, is_last) = queue.get()

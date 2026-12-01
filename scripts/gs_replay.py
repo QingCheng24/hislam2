@@ -5,7 +5,7 @@
 
 The recorded packets go through GSBackEnd.process_track_data in order, then finalize() and eval_rendering(): the same code and
 order as in a SLAM run. Mapping options can be changed with --set. Tracking options have no effect here, the poses and depths
-are the recorded ones. With the seed ($SEED) of the recording, the random state of the SLAM run is restored before each packet.
+are the recorded ones. With the seed ($SEED) of the recording, the Python, NumPy and PyTorch CPU random state is restored before each packet.
 Replays are still not bit-identical, because the rasteriser's backward pass adds up in an order that is not fixed.
 
 Keyframe poses come from the refinement. The full trajectory is the SLAM run's, moved with its keyframes: the change of each

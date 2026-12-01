@@ -1,13 +1,24 @@
 # All options of this repository, with their default values. Every config file inherits this file automatically and
 # lists only the values it changes, under the same names. For a single run, use:
 #   python demo.py ... --set output.pose_plots=true
-# Unknown names and wrong types stop the run. Explanations: docs/options.md
+# Unknown option names and wrong types stop the run. Explanations: docs/options.md
 Options:
 
   # ---- Always on, numbers only --------------------------------------------------------------------------------
+  frontend_ba:
+    lm: 1.0e-4                   # relative damping of the pose step, also used for the poses of non-keyframes
+    ep: 0.1                      # absolute damping of the pose step
   global_ba:
+    lm: 1.0e-5
+    ep: 1.0e-2
     fixed_poses: 10              # first keyframes whose poses stay fixed, at least 2 (with 1 the scale is free)
-    max_edge_rotation_deg: 150.0 # keyframe pairs rotated by more than this get no global BA edge
+    max_edge_rotation_deg: 150.0 # distant keyframe pairs rotated by more than this (norm of the Euler angles) get no edge
+  pgba:                          # loop closure, only with Tracking.pgba.active
+    max_rotation_deg: 120.0      # loop candidates rotated by more than this (norm of the Euler angles) are dropped
+    max_candidates: 10           # loop candidates per keyframe
+    confident_weight: 0.1        # pixels above this weight are confident ...
+    min_confident_share: 0.01    # ... and an edge needs this share of them to become a constraint
+    relative_pose_damping: 1.0e-4
   mapping:
     max_depth: 100.0             # depth range of new Gaussians, in map units
 
@@ -35,8 +46,7 @@ Options:
     max_ratio: 1.1               # as in frontend_step_check
     min_increase_px: 0.02
     residual_clip_px: 64.0
-    schedule:                    # attempts in order: [lm, ep, factor on the depth damping], the first is the normal step
-      - [1.0e-5, 1.0e-2, 1.0]
+    retries:                     # in order: [lm, ep, factor on the depth damping], after the normal step
       - [1.0e-4, 1.0e-1, 10.0]
       - [1.0e-3, 1.0, 100.0]
       - [1.0e-2, 10.0, 1000.0]

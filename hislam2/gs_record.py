@@ -33,6 +33,9 @@ class GSRecorder:
     def __init__(self, root):
         self.root = Path(root)
         (self.root / "blobs").mkdir(parents=True, exist_ok=True)
+        # an older recording in the same folder would be mixed into this one
+        for old in [self.root / "finish.pt", *self.root.glob("packet_*.pt")]:
+            old.unlink(missing_ok=True)
         self.blobs = set()
         self.n_packets = 0
         self.refine_state = None

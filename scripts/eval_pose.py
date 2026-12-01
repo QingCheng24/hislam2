@@ -82,7 +82,11 @@ def evaluate(output, gt=None, plots=False, max_diff=0.01):
             path = output / f"traj_{name}.txt"
             if not path.is_file():
                 continue
-            res = score(path, gt, max_diff)
+            try:
+                res = score(path, gt, max_diff)
+            except Exception as e:     # one bad file must not cost the other results
+                lines.append(f"{name:13} not scored: {e} (do the timestamps of the ground truth match those of the file?)")
+                continue
             summary[name] = {m: {k: v for k, v in r.items() if k[0] != "_"} for m, r in res.items()}
             for mode, r in res.items():
                 lines.append(f"{name:13} {mode:5} {r['poses']:6d} {r['trans_rmse']:11.5f} {r['rot_rmse_deg']:13.4f} {r['scale']:9.5f}")

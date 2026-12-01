@@ -110,8 +110,9 @@ class PGOBuffer:
 
     @torch.cuda.amp.autocast(enabled=False)
     def add_rel_poses(self, ii, jj, target, weight):
-        valid = (weight[0] > 0.1).float().mean([-3, -2, -1])
-        masks = valid > 1e-2
+        opt = self.video.config["Options"]["pgba"]
+        valid = (weight[0] > opt["confident_weight"]).float().mean([-3, -2, -1])
+        masks = valid > opt["min_confident_share"]
         ii, jj, target, weight = ii[masks], jj[masks], target[:, masks], weight[:, masks]
 
         N = ii.shape[0]
@@ -133,7 +134,7 @@ class PGOBuffer:
         w = .001 * (valid * weight).view(1, N, -1, 1)
         Jj = Jj.reshape(1, N, -1, 6)
         wJjT = (w * Jj).transpose(2, 3)
-        Hjj = torch.matmul(wJjT, Jj) + 1e-4*torch.eye(6, device='cuda')[None, None]
+        Hjj = torch.matmul(wJjT, Jj) + opt["relative_pose_damping"]*torch.eye(6, device='cuda')[None, None]
         vj = torch.matmul(wJjT, r)
 
         Hinv = torch.linalg.inv(Hjj)
@@ -145,7 +146,7 @@ class PGOBuffer:
         cov = sig2 * Hinv
         cov = torch.diagonal(cov, dim1=2, dim2=3)
 
-        valid = (weight[0] > 0.1).float().mean([-3, -2, -1])
+        valid = (weight[0] > opt["confident_weight"]).float().mean([-3, -2, -1])
         self.rel_ii[self.rel_N.value:self.rel_N.value+N] = ii
         self.rel_jj[self.rel_N.value:self.rel_N.value+N] = jj
         self.rel_poses[self.rel_N.value:self.rel_N.value+N] = rel_poses.data[0]
@@ -232,9 +233,10 @@ class PGOBuffer:
             euls = R.from_quat(Gij[:, 3:].cpu().numpy()).as_euler('zxy', degrees=True)
             oris = np.linalg.norm(euls, axis=1)
 
-            ls = oris < 120
+            opt = self.video.config["Options"]["pgba"]
+            ls = oris < opt["max_rotation_deg"]
             if np.sum(ls) > 0:
-                ii, jj = ii[ls==True][:10], jj[ls==True][:10]
+                ii, jj = ii[ls==True][:opt["max_candidates"]], jj[ls==True][:opt["max_candidates"]]
                 self.lcii = torch.cat([self.lcii, ii])
                 self.lcjj = torch.cat([self.lcjj, jj])
                 self.lcti = torch.cat([self.lcti, self.video.tstamp[ii].long()])

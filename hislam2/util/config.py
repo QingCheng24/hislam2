@@ -20,7 +20,7 @@ def _type_ok(value, default):
     if isinstance(default, float):
         return isinstance(value, (int, float)) and not isinstance(value, bool)
     if isinstance(default, list):
-        return isinstance(value, list) and len(value) > 0 and all(_type_ok(v, default[0]) for v in value)
+        return isinstance(value, list) and all(_type_ok(v, default[0]) for v in value)
     return isinstance(value, type(default))
 
 
@@ -54,9 +54,18 @@ def _merge_options(options, new, source, changes, defaults, path=""):
             changes[name] = (options[key], source)
 
 
+SECTIONS = ("Dataset", "Tracking", "Training", "opt_params", "Options", "inherit_from")
+
+
 def _read(path):
     with open(path) as f:
-        return yaml.safe_load(f) or {}
+        content = yaml.safe_load(f) or {}
+    for key, value in content.items():
+        if key not in SECTIONS:
+            raise SystemExit(f"{path}: unknown section '{key}', known: {', '.join(SECTIONS)}")
+        if key not in ("Options", "inherit_from") and not isinstance(value, dict):
+            raise SystemExit(f"{path}: section '{key}' is empty or not a block")
+    return content
 
 
 def _chain(path, seen=()):
@@ -99,7 +108,10 @@ def _merge_overrides(options, overrides, changes, defaults):
         name, sep, text = item.partition("=")
         if not sep:
             raise SystemExit(f"--set needs option=value, got '{item}'")
-        new = yaml.safe_load(text)
+        try:
+            new = yaml.safe_load(text)
+        except yaml.YAMLError:
+            raise SystemExit(f"--set {item}: '{text}' is not a valid value")
         for key in reversed(name.split(".")):
             new = {key: new}
         _merge_options(options, new, "--set", changes, defaults)
@@ -116,12 +128,17 @@ def _check_ranges(o):
     front = o["frontend_step_check"]
     need(front["max_rejects"] >= 1, "frontend_step_check.max_rejects must be at least 1")
     need(front["fallback_keyframes"] >= 1, "frontend_step_check.fallback_keyframes must be at least 1")
-    need(all(len(a) == 3 for a in o["global_step_check"]["schedule"]), "global_step_check.schedule needs [lm, ep, depth factor] per attempt")
+    need(all(len(a) == 3 for a in o["global_step_check"]["retries"]), "global_step_check.retries needs [lm, ep, depth factor] per attempt")
+    for name in ("frontend_ba", "global_ba"):
+        need(o[name]["lm"] >= 0 and o[name]["ep"] >= 0, f"{name}.lm and {name}.ep must not be negative")
+    need(o["global_ba"]["max_edge_rotation_deg"] > 0, "global_ba.max_edge_rotation_deg must be above 0")
+    need(o["mapping"]["max_depth"] > 0, "mapping.max_depth must be above 0")
+    need(o["pgba"]["max_candidates"] >= 1, "pgba.max_candidates must be at least 1")
     need(o["pose_prediction"]["max_gap_ratio"] > 0, "pose_prediction.max_gap_ratio must be above 0")
     need(1 <= o["view_dependent_color"]["sh_degree"] <= 3, "view_dependent_color.sh_degree must be 1, 2 or 3")
     need(o["long_refinement"]["steps_per_kf"] >= 1 and o["long_refinement"]["pose_steps"] >= 0,
          "long_refinement needs steps_per_kf >= 1 and pose_steps >= 0")
-    need(o["robust_loss"]["delta_px"] > 0, "robust_loss.delta_px must be above 0")
+    need(0 < o["robust_loss"]["delta_px"] < float("inf"), "robust_loss.delta_px must be above 0 and finite")
 
 
 def print_options(cfg, changes):

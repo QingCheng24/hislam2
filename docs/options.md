@@ -21,7 +21,7 @@ python demo.py ... --set output.pose_plots=true output.save_full_tracker_traject
 - **Priority:** `config/default.yaml`, then the dataset config, then `--set`. The last one wins.
 - **Ablation configs:** a config can start with `inherit_from: replica_config.yaml` and list only its differences. The path is relative to the file that contains it.
 - **Lists are replaced as a whole**, blocks are merged key by key.
-- **Unknown names and wrong types stop the run.** Write `1.0e-5`, because YAML reads `1e-5` as text.
+- **Unknown option names, unknown sections and wrong types stop the run.** Names inside `Dataset`, `Tracking`, `Training` and `opt_params` are not checked. Write `1.0e-5`, because YAML reads `1e-5` as text.
 - **`--set` changes only `Options`.** Values in `Dataset`, `Tracking`, `Training` and `opt_params` are changed in the dataset config.
 
 ## What a run records
@@ -49,10 +49,10 @@ The errors are RMSE over all associated poses, without removing outliers. Report
 
 They have no switch. The old behaviour is in the tag `v1.0-baseline`.
 
-- **Global BA rotation limit.** Keyframe pairs rotated by more than 150° should get no global BA edge. The limit had no effect before, because it was written to a copy of the distances. The number is `global_ba.max_edge_rotation_deg`. The number of first keyframes whose poses stay fixed in global BA is now `global_ba.fixed_poses` (10, as before).
-- **3DGS keyframes without depth.** A new keyframe with no depth between 0 and `mapping.max_depth` (100 map units, as before) crashed the map. It is now skipped, and refined poses are written back by timestamp, so a skipped keyframe keeps its tracked pose.
+- **Global BA rotation limit.** Distant keyframe pairs rotated by more than 150° should get no global BA edge. The limit had no effect before, because it was written to a copy of the distances. The number is `global_ba.max_edge_rotation_deg`, compared with the norm of the Euler angles. Neighbours within `backend_radius` always get an edge. The number of first keyframes whose poses stay fixed in global BA is now `global_ba.fixed_poses` (10, as before).
+- **3DGS keyframes without depth.** A new keyframe with fewer than `pcd_downsample` pixels between depth 0 and `mapping.max_depth` (100 map units, as before) gave an empty point cloud and crashed the map. It is now skipped, and refined poses are written back by timestamp, so a skipped keyframe keeps its tracked pose.
 - **Depth prior scale follows its keyframe.** When a keyframe is removed or inserted, all its data moved to the new slot except `dscales`, the scale of its depth prior. A kept keyframe then started from the scale of the removed one.
-- **Loop closure (PGBA), only with `Tracking.pgba.active: true`.** Stored relative-pose constraints now follow keyframe removal. Loop candidates are passed as frame ids, so they cannot point to the wrong keyframe after a removal. The relative pose of a constraint takes one Gauss-Newton step from pixels inside the image, where the same step was repeated four times before. Constraints that are not finite are dropped, and solve steps that fail or are not finite are undone.
+- **Loop closure (PGBA), only with `Tracking.pgba.active: true`.** Stored relative-pose constraints now follow keyframe removal. Loop candidates are passed as frame ids, which protects them from slot changes. The relative pose of a constraint takes one Gauss-Newton step from pixels inside the image, where the same step was repeated four times before. Constraints that are not finite are dropped, and solve steps that fail or are not finite are undone. The thresholds are in `pgba`.
 
 ## Debug logs
 
@@ -70,7 +70,7 @@ The numbers `large_residual_px`, `confident_weight` and `loop_min_gap` only set 
 
 ## Record and replay 3DGS
 
-`output.record_3dgs: true` stores everything the map receives in `<output>/gs_record` (several GB for long sequences). `scripts/gs_replay.py` then trains the map again without tracking, which makes it fast to compare mapping options on exactly the same poses and depths. Repeat replays before trusting small differences, they are not bit-identical.
+`output.record_3dgs: true` stores everything the map receives in `<output>/gs_record` (can be several GB). `scripts/gs_replay.py` then trains the map again without tracking, which makes it fast to compare mapping options on exactly the same poses and depths. Repeat replays before trusting small differences, they are not bit-identical. Tracking options have no effect in a replay, and depth L1 is not computed.
 
 ## Depth export
 
@@ -80,7 +80,7 @@ The numbers `large_residual_px`, `confident_weight` and `loop_min_gap` only set 
 |---|---|
 | `renders/depth_prior` | Omnidata prior, aligned with the estimated scales |
 | `renders/depth_frontend` | at the end of tracking, before global BA |
-| `renders/depth_ba` | after global BA, before 3DGS refinement |
+| `renders/depth_ba` | after global BA, before 3DGS refinement. As in the original code, depth is upsampled before each solve, so it lacks the last BA step. It includes the keyframes inserted at the end, the two folders above do not |
 | `renders/depth_after_opt` | rendered from the final map (always written) |
 
 # Optional features
@@ -106,11 +106,11 @@ All are off by default. The evidence comes from light-field sequences (LiFMCR), 
 
 **Cost and interactions:** One extra reprojection per BA call. `frontend_step_check` measures its residual with these weights.
 
-**Evidence:** Failed runs fell from 16 to 8 of 84 on LiFMCR. From hi-slam-lf `47844af`.
+**Evidence:** Failed runs fell from 16 to 8 of 84 on LiFMCR.
 
 ## frontend_step_check
 
-**What it does:** After each frontend BA, the weighted reprojection residual of its edges is compared with the value before. If it rose too much, poses, depths and depth prior scales are restored, and the step is repeated with more and more damping. If every attempt is undone, nothing changes in that call.
+**What it does:** After each frontend BA, the weighted reprojection residual of its edges is compared with the value before, over the pixels that were valid before. If it rose too much or a value is not finite, poses, depths and depth prior scales are restored, and the step is repeated with more and more damping. If every attempt is undone, nothing changes in that call.
 
 **When to use it:** Tracking suddenly breaks at one point of the sequence.
 
@@ -118,19 +118,19 @@ All are off by default. The evidence comes from light-field sequences (LiFMCR), 
 
 **Cost and interactions:** Two extra reprojections per BA call, more when a step is retried. The limits were tuned on LiFMCR. Console lines start with `[stepcheck]`.
 
-**Evidence:** With `global_step_check` on 29 LiFMCR sequences: mean Sim3 error 8.45 to 5.17 mm, failed runs 9 to 6. Easy sequences did not change. From hi-slam-lf `e9fe6eb`, `86a7e03`.
+**Evidence:** With `global_step_check` on 29 LiFMCR sequences: mean Sim3 error 8.45 to 5.17 mm, failed runs 9 to 6. Easy sequences did not change.
 
 ## global_step_check
 
-**What it does:** A global BA step that moves no pose (the solver failed) or raises the weighted residual is undone and retried with the next entry of `schedule`. If every attempt fails, the step changes nothing, except that the depths of a normal step that moved no pose are kept, as without the option.
+**What it does:** A global BA step that moves no pose (the solver failed) or raises the weighted residual is undone and retried with the entries of `retries`. If every attempt fails, the step changes nothing, except that the depths of a normal step that moved no pose are kept, as without the option.
 
 **When to use it:** The trajectory is worse after global BA than before. Compare `traj_kf_frontend.txt` with `traj_kf_tracker.txt`.
 
-**Parameters:** `max_ratio` (1.1), `min_increase_px` (0.02) and `residual_clip_px` (64) as in `frontend_step_check`. `schedule` lists the attempts as `[lm, ep, factor on the depth damping]`. The first entry is the normal step and should stay as it is.
+**Parameters:** `max_ratio` (1.1), `min_increase_px` (0.02) and `residual_clip_px` (64) as in `frontend_step_check`. `retries` lists the retries as `[lm, ep, factor on the depth damping]`. The normal step uses `global_ba.lm` and `global_ba.ep`.
 
 **Cost and interactions:** Two extra reprojections of all edges per step, and a copy of all poses and depths. Every attempt is printed with `[gbastep]`.
 
-**Evidence:** See `frontend_step_check`. From hi-slam-lf `a9c2d3c`.
+**Evidence:** See `frontend_step_check`.
 
 ## pose_prediction
 
@@ -142,7 +142,7 @@ All are off by default. The evidence comes from light-field sequences (LiFMCR), 
 
 **Cost and interactions:** None worth noting. It changes which edges the frontend selects for the new keyframe, because they depend on its pose.
 
-**Evidence:** Part of the final system on LiFMCR, no isolated gain measured. From hi-slam-lf `82c619f`.
+**Evidence:** Part of the final system on LiFMCR, no isolated gain measured.
 
 ## view_dependent_color
 
@@ -154,11 +154,11 @@ All are off by default. The evidence comes from light-field sequences (LiFMCR), 
 
 **Cost and interactions:** More GPU memory and a larger `3dgs_final.ply`. Do not compare rendering numbers of runs with and without it as if they were the same method.
 
-**Evidence:** +1.1 to +1.3 dB held-out PSNR on two LiFMCR sequences, poses unchanged. From hi-slam-lf `0c05a8e`.
+**Evidence:** +1.1 to +1.3 dB held-out PSNR on two LiFMCR sequences, poses unchanged.
 
 ## long_refinement
 
-**What it does:** The final refinement runs `steps_per_kf` times the number of keyframes, but never fewer steps than `opt_params.position_lr_max_steps` of the dataset config. Keyframe poses are optimised only in the first `pose_steps` steps. Exposure is optimised throughout.
+**What it does:** The final refinement runs `steps_per_kf` times the number of keyframes, but never fewer steps than `opt_params.position_lr_max_steps` of the dataset config. Keyframe poses are optimised only in the first `pose_steps` steps. With `Training.compensate_exposure`, exposure is optimised throughout. The weight of the normal loss still halves after 7000 steps, whatever the length.
 
 **When to use it:** Best rendering quality, when time is less important.
 
@@ -166,7 +166,7 @@ All are off by default. The evidence comes from light-field sequences (LiFMCR), 
 
 **Cost and interactions:** The Replica config refines for only 2000 steps, so 400 steps per keyframe is many times slower there. Use [record and replay](#record-and-replay-3dgs) to try values without tracking again.
 
-**Evidence:** +0.6 to +0.9 dB held-out PSNR on top of `view_dependent_color`, in replays of two LiFMCR sequences, not confirmed in a full SLAM run. From hi-slam-lf `5a40761`.
+**Evidence:** +0.6 to +0.9 dB held-out PSNR on top of `view_dependent_color`, in replays of two LiFMCR sequences, not confirmed in a full SLAM run.
 
 # Scripts
 
@@ -174,4 +174,4 @@ All are off by default. The evidence comes from light-field sequences (LiFMCR), 
 |---|---|
 | `scripts/eval_pose.py` | scores the trajectories of a run, see [Pose evaluation](#pose-evaluation) |
 | `scripts/gs_replay.py` | trains the map of a recorded run again, see [Record and replay 3DGS](#record-and-replay-3dgs) |
-| `scripts/render_flythrough.py` | `--run <run>` renders a smooth video of the final map along the trajectory, `<run>/flythrough.mp4`. `--hz` is the frame rate of the sequence, `--speed 1` is real time. Needs `pip install imageio-ffmpeg` |
+| `scripts/render_flythrough.py` | `--run <run>` renders a smooth video of the final map along the trajectory, `<run>/flythrough.mp4`. `--hz` is the frame rate of the sequence (default 30), `--speed 1` is real time. It counts one pose per frame. Needs `pip install imageio-ffmpeg` |

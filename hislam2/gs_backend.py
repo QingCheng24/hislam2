@@ -105,13 +105,15 @@ class GSBackEnd(mp.Process):
             idx = packet['tstamp'][i].item()
             tstamp = packet['tstamp'][i].item()
 
-            # A keyframe without any usable depth gives an empty point cloud and crashes distCUDA2. A new one is skipped
-            # (a later call adds it if its depth recovers), one the map already holds is only reported.
+            # The point cloud keeps 1 of pcd_downsample pixels. A keyframe with fewer usable pixels gives an empty cloud and
+            # crashes distCUDA2, so it is skipped (a later call adds it if its depth recovers). If the map already holds it,
+            # it is only reported.
             d = packet["depths"][i]
-            if not bool((torch.isfinite(d) & (d > 0) & (d < max_depth)).any()):
-                new = idx not in self.viewpoints
-                Log(f"keyframe {idx}: no depth in (0, {max_depth:g})" + (", skipped" if new and self.initialized else ""))
-                if new and self.initialized:
+            usable = int((torch.isfinite(d) & (d > 0) & (d < max_depth)).sum())
+            if usable < self.config["Dataset"]["pcd_downsample" if self.initialized else "pcd_downsample_init"]:
+                new = not self.initialized or idx not in self.viewpoints
+                Log(f"keyframe {idx}: only {usable} pixels with depth in (0, {max_depth:g})" + (", skipped" if new else ""))
+                if new:
                     continue
 
             viewpoint = Camera.init_from_tracking(packet["images"][i]/255.0, packet["depths"][i], packet["normals"][i], w2c[i], idx, self.projection_matrix, self.K, tstamp)
@@ -120,7 +122,7 @@ class GSBackEnd(mp.Process):
                 if not self.initialized:
                     self.reset()
                     self.viewpoints[idx] = viewpoint
-                    self.add_next_kf(0, viewpoint, depth_map=packet["depths"][0].numpy(), init=True)
+                    self.add_next_kf(idx if i else 0, viewpoint, depth_map=packet["depths"][i].numpy(), init=True)
                     self.initialize_map(0, viewpoint)
                     self.initialized = True
                 elif idx not in self.viewpoints:

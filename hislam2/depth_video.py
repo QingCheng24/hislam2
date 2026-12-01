@@ -224,6 +224,9 @@ class DepthVideo:
         """ copy of everything cuda_ba can change in slots lo to hi-1 """
         return {"lo": lo, "poses": self.poses[lo:hi].clone(), "disps": self.disps[lo:hi].clone(), "dscales": self.dscales[lo:hi].clone()}
 
+    def ba_state_finite(self, hi):
+        return all(bool(torch.isfinite(x[:hi]).all()) for x in (self.poses, self.disps, self.dscales))
+
     def restore_ba_state(self, state, end=None):
         """ back to ba_state, with end only the slots before end """
         lo, n = state["lo"], len(state["poses"])

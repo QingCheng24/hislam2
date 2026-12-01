@@ -102,10 +102,11 @@ def main():
     ap.add_argument("--out", type=Path, default=None, help="default <run>/flythrough.mp4")
     ap.add_argument("--fps", type=float, default=30.0)
     ap.add_argument("--speed", type=float, default=1.0, help="1 = real time")
-    ap.add_argument("--hz", type=float, default=30.0, help="frame rate of the sequence, frame ids are counted in it")
+    ap.add_argument("--hz", type=float, default=30.0, help="frame rate of the sequence, one pose per frame")
     ap.add_argument("--smooth", type=float, default=2.0, help="Gaussian sigma in frames, 0 = off")
     ap.add_argument("--res_scale", type=float, default=2.0, help="render size x this (map trained at the run's size)")
     ap.add_argument("--crf", type=int, default=16)
+    ap.add_argument("--min_psnr", type=float, default=30.0, help="lowest PSNR of the checked frames, below it the script stops")
     ap.add_argument("--check", type=int, default=8, help="frames compared with renders/image_after_opt before the video")
     args = ap.parse_args()
     run = args.run.resolve()
@@ -136,12 +137,12 @@ def main():
         vals.append(10 * math.log10(255.0 ** 2 / max(mse, 1e-10)))
     print(f"check against {ref_dir.name}: PSNR {', '.join(f'{v:.1f}' for v in vals)} dB "
           f"(frames {', '.join(f.stem for f in picks)})", flush=True)
-    if min(vals) < 30.0:
+    if min(vals) < args.min_psnr:
         sys.exit("ABORT: renders differ from the run's own renders, the camera setup does not match")
 
     # smoothed, interpolated path; time in trigger periods
     pos_s, quat_s = smooth_poses(pos, quat, args.smooth)
-    t = ids - ids[0]
+    t = np.arange(len(ids), dtype=float)     # file names need not be frame numbers
     pos_spline = CubicSpline(t, pos_s, axis=0)
     rot_spline = RotationSpline(t, Rotation.from_quat(quat_s))
     step = args.speed * args.hz / args.fps
