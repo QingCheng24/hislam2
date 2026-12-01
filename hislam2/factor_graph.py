@@ -15,6 +15,7 @@ class FactorGraph:
         self.device = device
         self.max_factors = max_factors
         self.corr_impl = corr_impl
+        self.opt = video.config["Options"]
 
         # operator at 1/8 resolution
         self.ht = ht = video.ht // 8
@@ -239,6 +240,7 @@ class FactorGraph:
 
         # alternate corr implementation
         t = self.video.counter.value
+        fixed_poses = self.opt["global_ba"]["fixed_poses"]
 
         num, rig, ch, ht, wd = self.video.fmaps.shape
         corr_op = AltCorrBlock(self.video.fmaps.view(1, num*rig, ch, ht, wd))
@@ -274,7 +276,7 @@ class FactorGraph:
             damping = .2 * self.damping[torch.unique(self.ii)].contiguous() + EP
 
             # dense bundle adjustment
-            self.video.cuda_ba(self.target, self.weight, damping, self.ii, self.jj, 10, t, 
+            self.video.cuda_ba(self.target, self.weight, damping, self.ii, self.jj, fixed_poses, t, 
                 itrs=itrs, lm=1e-5, ep=1e-2, motion_only=False, use_mono=False)
 
             self.video.dirty[:t] = True
@@ -375,7 +377,9 @@ class FactorGraph:
                 Gij = (SE3(self.video.poses[jjj]) * SE3(self.video.poses[iii]).inv()).data
                 euls = R.from_quat(Gij[:, 3:].cpu().numpy()).as_euler('zxy', degrees=True)
                 oris = np.linalg.norm(euls, axis=1)
-                d[d < thresh][oris > 150] = np.inf
+                too_rotated = torch.as_tensor(oris > self.opt["global_ba"]["max_edge_rotation_deg"])
+                d[(d.cpu() < thresh).nonzero().flatten()[too_rotated]] = np.inf
+                print(f"[gba] rotation limit: {int(too_rotated.sum())} of {len(oris)} candidate edges removed", flush=True)
 
         ix = torch.argsort(d)
         for k in ix:

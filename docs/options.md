@@ -44,3 +44,9 @@ All files are TUM format, camera-to-world. Comparing them shows which stage caus
 `demo.py --gt <TUM file>` scores every trajectory file of the run at the end, and `scripts/eval_pose.py --output <run> --gt <TUM file> [--plots]` does the same for a finished run. Both print the table and write `results.txt` (rendering and pose metrics) and `pose_eval/summary.json`. With `output.pose_plots: true` (or `--plots`) they also draw the trajectory and the errors over time.
 
 The errors are RMSE over all associated poses, without removing outliers. Report **Sim3** for monocular runs. SE3 errors include the scale error, and the initial scale of a monocular map is arbitrary. The translation unit is that of the ground truth. Frames are matched by timestamp, with at most 0.01 difference.
+
+## Fixes that are always on
+
+They have no switch. The old behaviour is in the tag `v1.0-baseline`.
+
+- **Global BA rotation limit.** Keyframe pairs rotated by more than 150° should get no global BA edge. The limit had no effect before, because it was written to a copy of the distances. The number is `global_ba.max_edge_rotation_deg`. The number of first keyframes whose poses stay fixed in global BA is now `global_ba.fixed_poses` (10, as before).

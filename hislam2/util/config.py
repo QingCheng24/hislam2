@@ -92,6 +92,10 @@ def load_run_config(path, overrides=()):
 
 def _check_ranges(o):
     """Values that would break a run in a way that is hard to trace back."""
+    def need(ok, text):
+        if not ok:
+            raise SystemExit(f"Options: {text}")
+    need(o["global_ba"]["fixed_poses"] >= 2, "global_ba.fixed_poses must be at least 2, otherwise the scale of the map is free")
 
 
 def print_options(cfg, changes):

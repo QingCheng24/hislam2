@@ -4,6 +4,11 @@
 # Unknown names and wrong types stop the run. Explanations: docs/options.md
 Options:
 
+  # ---- Always on, numbers only --------------------------------------------------------------------------------
+  global_ba:
+    fixed_poses: 10              # first keyframes whose poses stay fixed, at least 2 (with 1 the scale is free)
+    max_edge_rotation_deg: 150.0 # keyframe pairs rotated by more than this get no global BA edge
+
   # ---- Outputs ----------------------------------------------------------------------------------------------
   output:
     save_stage_trajectories: true         # keyframe poses after the frontend and after global BA
