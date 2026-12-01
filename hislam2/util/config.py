@@ -77,6 +77,24 @@ def load_run_config(path, overrides=()):
         if "Options" in content:
             _merge_options(options, content.pop("Options") or {}, file.name, changes, defaults)
         update_recursive(cfg, content)
+    _merge_overrides(options, overrides, changes, defaults)
+    _check_ranges(options)
+    cfg["Options"] = options
+    return cfg, changes
+
+
+def apply_overrides(cfg, overrides):
+    """--set on an already merged config, e.g. that of a recorded run."""
+    cfg, defaults = copy.deepcopy(cfg), _read(DEFAULT)["Options"]
+    options, changes = copy.deepcopy(defaults), {}
+    _merge_options(options, cfg["Options"], "recorded run", changes, defaults)
+    _merge_overrides(options, overrides, changes, defaults)
+    _check_ranges(options)
+    cfg["Options"] = options
+    return cfg, changes
+
+
+def _merge_overrides(options, overrides, changes, defaults):
     for item in overrides or ():
         name, sep, text = item.partition("=")
         if not sep:
@@ -85,9 +103,6 @@ def load_run_config(path, overrides=()):
         for key in reversed(name.split(".")):
             new = {key: new}
         _merge_options(options, new, "--set", changes, defaults)
-    _check_ranges(options)
-    cfg["Options"] = options
-    return cfg, changes
 
 
 def _check_ranges(o):

@@ -15,6 +15,7 @@ from torch.multiprocessing import Process, Queue
 from gs_backend import GSBackEnd
 from pgo_buffer import PGOBuffer
 from debug_log import DebugLog
+from gs_record import GSRecorder
 
 
 class Hi2:
@@ -44,6 +45,9 @@ class Hi2:
 
         # 3dgs
         self.gs = GSBackEnd(config, self.args.output, args.gsvis)
+        self.gs_record = GSRecorder(f"{self.args.output}/gs_record") if config["Options"]["output"]["record_3dgs"] else None
+        if self.gs_record is not None:
+            self.gs_record.meta(config)
 
         # post processor - fill in poses for non-keyframes
         self.traj_filler = PoseTrajectoryFiller(self.net, self.video)
@@ -85,6 +89,8 @@ class Hi2:
                 'intrinsics':   self.video.intrinsics[viz_idx].to(device='cpu') * 8,
                 'pose_updates':  dposes.to(device='cpu') if dposes is not None else None,
                 'scale_updates': dscale.to(device='cpu') if dscale is not None else None}
+        if self.gs_record is not None:
+            self.gs_record.packet(data)
         self.gs.process_track_data(data)
 
     def track(self, tstamp, image, intrinsics=None, is_last=False):
@@ -169,6 +175,8 @@ class Hi2:
         if output_opt["save_full_tracker_trajectory"]:
             # after call_gs: the filler upsamples the keyframe depths again
             self.traj_full_tracker = self.traj_filler(self.images).inv().data.cpu().numpy()
+        if self.gs_record is not None:
+            self.gs_record.refinement()
         updated_poses = self.gs.finalize()
         # by timestamp: a keyframe the map skipped (no valid depth) keeps its tracked pose
         tstamps = self.video.tstamp[:self.video.counter.value].long().tolist()
@@ -179,5 +187,10 @@ class Hi2:
             print(f"[gs] {len(tstamps) - len(updated_poses)} keyframes are not in the map, they keep their tracked pose", flush=True)
 
         traj_full = self.traj_filler(self.images)
+        if self.gs_record is not None:
+            # all keyframe slots, not updated_poses: a keyframe the map skipped still moves the trajectory
+            n = self.video.counter.value
+            self.gs_record.finish(self.images, traj_full.matrix().data, self.video.tstamp[:n].long().tolist(),
+                                  self.video.poses[:n].cpu().numpy(), updated_poses)
         self.gs.eval_rendering(self.images, self.args.gtdepthdir, traj_full.matrix().data, self.video.tstamp[:self.video.counter.value].to(device='cpu'))
         return traj_full.inv().data.cpu().numpy()

@@ -67,3 +67,7 @@ All off by default. They only read state, so results stay the same, but some are
 | `debug.gaussian_count_log` | console | growth and pruning of the map |
 
 The numbers `large_residual_px`, `confident_weight` and `loop_min_gap` only set the statistics of these logs.
+
+## Record and replay 3DGS
+
+`output.record_3dgs: true` stores everything the map receives in `<output>/gs_record` (several GB for long sequences). `scripts/gs_replay.py` then trains the map again without tracking, which makes it fast to compare mapping options on exactly the same poses and depths. Repeat replays before trusting small differences, they are not bit-identical.
