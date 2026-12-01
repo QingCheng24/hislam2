@@ -167,3 +167,11 @@ All are off by default. The evidence comes from light-field sequences (LiFMCR), 
 **Cost and interactions:** The Replica config refines for only 2000 steps, so 400 steps per keyframe is many times slower there. Use [record and replay](#record-and-replay-3dgs) to try values without tracking again.
 
 **Evidence:** +0.6 to +0.9 dB held-out PSNR on top of `view_dependent_color`, in replays of two LiFMCR sequences, not confirmed in a full SLAM run. From hi-slam-lf `5a40761`.
+
+# Scripts
+
+| Script | What it does |
+|---|---|
+| `scripts/eval_pose.py` | scores the trajectories of a run, see [Pose evaluation](#pose-evaluation) |
+| `scripts/gs_replay.py` | trains the map of a recorded run again, see [Record and replay 3DGS](#record-and-replay-3dgs) |
+| `scripts/render_flythrough.py` | `--run <run>` renders a smooth video of the final map along the trajectory, `<run>/flythrough.mp4`. `--hz` is the frame rate of the sequence, `--speed 1` is real time. Needs `pip install imageio-ffmpeg` |

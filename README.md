@@ -134,6 +134,17 @@ To generate the TSDF mesh from the reconstructed Gaussian map, you can run
 python tsdf_integrate.py --result outputs/room0 --voxel_size 0.01 --weight 2
 ```
 
+## Options
+Optional features, outputs and debug logs are set in [config/default.yaml](config/default.yaml), which every config file inherits. A dataset config lists only what it changes, and `--set` changes an option for one run:
+```bash
+python demo.py ... --gt data/Replica/room0/traj_tum.txt --set robust_loss.enabled=true output.pose_plots=true
+```
+[docs/options.md](docs/options.md) explains every option and lists the fixes that are always on.
+
+**Versions:** the tag `v1.0-baseline` is the code before these fixes. Some of the fixes change results on every dataset, so do not mix numbers from different versions in one table. Every run saves its git commit in `run_settings.yaml`. To go back, run `git checkout v1.0-baseline`, and `git submodule update --init --recursive`.
+
+**Your own work:** use your own branch or fork, so that you can pull updates of `main`.
+
 ## Run Evaluation
 ### Replica
 Run the following script to automate the evaluation process on all sequences of the Replica dataset. It will evaluate the tracking error, rendering quality, and reconstruction accuracy.
