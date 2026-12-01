@@ -9,6 +9,7 @@ from scipy.spatial.transform import Rotation as R
 from lietorch import SE3, Sim3
 from factor_graph import FactorGraph
 from util.utils import Log
+import debug_log
 
 
 eps = 1e-8
@@ -154,6 +155,8 @@ class PGOBuffer:
 
     def _pgba(self, LC_data):
         start_time = time.time()
+        if self.video.config["Options"]["debug"]["pgba_log"]:
+            debug_log.pgba_constraints(self)
         n_pairs = len(LC_data['lcti'])
         lcii, lcjj = self._slots_of_frames(LC_data['lcti'], LC_data['lctj'])
         if len(lcii) < n_pairs:

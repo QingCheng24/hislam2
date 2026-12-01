@@ -14,6 +14,7 @@ from collections import OrderedDict
 from torch.multiprocessing import Process, Queue
 from gs_backend import GSBackEnd
 from pgo_buffer import PGOBuffer
+from debug_log import DebugLog
 
 
 class Hi2:
@@ -26,6 +27,8 @@ class Hi2:
 
         # store images, depth, poses, intrinsics (shared between processes)
         self.video = DepthVideo(config, args.image_size, args.buffer)
+
+        self.video.debug_log = DebugLog(config, args.output)
 
         # filter incoming frames so that there is enough motion
         self.filterx = MotionFilter(self.net, self.video, config["Tracking"]["motion_filter"])

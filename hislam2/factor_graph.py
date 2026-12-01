@@ -6,6 +6,7 @@ from tqdm import trange
 from lietorch import SE3
 from modules.corr import CorrBlock, AltCorrBlock
 import geom.projective_ops as pops
+import debug_log
 
 
 class FactorGraph:
@@ -229,11 +230,19 @@ class FactorGraph:
 
             damping = .2 * self.damping[torch.unique(ii)].contiguous() + EP
 
+            edge_log = self.opt["debug"]["edge_log"] and not motion_only
+            if edge_log:
+                coords_before, _ = self.video.reproject(ii, jj)
+
             # dense bundle adjustment
             self.video.cuda_ba(target, weight, damping, ii, jj, t0, t1, 
                 itrs=itrs, lm=1e-4, ep=0.1, motion_only=motion_only, use_mono=use_mono)
 
             self.video.upsample(torch.unique(self.ii), upmask)
+
+            if edge_log:
+                n_inactive = int(m.sum()) if use_inactive else 0
+                self.video.debug_log.edges(self, ii, jj, target, weight, coords_before, t0, n_inactive)
 
         self.age += 1
 
@@ -248,6 +257,9 @@ class FactorGraph:
 
         num, rig, ch, ht, wd = self.video.fmaps.shape
         corr_op = AltCorrBlock(self.video.fmaps.view(1, num*rig, ch, ht, wd))
+
+        scale_log = self.opt["debug"]["global_ba_log"]
+        centres0 = debug_log.centres(self.video, t) if scale_log else None
 
         for step in (pbar := trange(steps)):
             pbar.set_description(f"Global BA Iteration #{step+1} with {t} keyframes {len(self.ii)} edges")
@@ -283,6 +295,9 @@ class FactorGraph:
             self.video.cuda_ba(self.target, self.weight, damping, self.ii, self.jj, fixed_poses, t, 
                 itrs=itrs, lm=1e-5, ep=1e-2, motion_only=False, use_mono=False)
 
+            if scale_log:
+                debug_log.print_gba_scale(centres0, self.video, t, step, damping)
+
             self.video.dirty[:t] = True
 
     @torch.cuda.amp.autocast(enabled=True)
@@ -308,6 +323,9 @@ class FactorGraph:
                 self.target = coords1 + delta.to(dtype=torch.float)
                 self.weight = weight.to(dtype=torch.float)
                 self.damping[torch.unique(self.ii)] = damping
+
+                if step == 0 and self.opt["debug"]["pgba_log"]:
+                    debug_log.pgba_edges(self, delta, self.opt["debug"])
 
                 ii = torch.cat([self.ii_inac, self.ii], 0)
                 jj = torch.cat([self.jj_inac, self.jj], 0)

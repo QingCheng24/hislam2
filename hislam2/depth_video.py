@@ -9,6 +9,7 @@ from modules.droid_net import cvx_upsample
 import geom.projective_ops as pops
 from geom.ba import JDSA
 from pgo_buffer import global_relative_posesim3_constraints
+import debug_log
 
 class DepthVideo:
     def __init__(self, config, image_size, buffer):
@@ -230,7 +231,13 @@ class DepthVideo:
             target = target.view(-1, ht, wd, 2).permute(0,3,1,2).contiguous()
             weight = weight.view(-1, ht, wd, 2).permute(0,3,1,2).contiguous()
 
+            log = self.debug_log if self.config["Options"]["debug"]["ba_log"] else None
+            log_state = log.ba_before(self, target, weight, eta, t1) if log else None
+
             droid_backends.ba(self.poses, self.disps, self.intrinsics[0], target, weight, eta, ii, jj, t0, t1, itrs, lm, ep, motion_only)
+
+            if log:
+                log.ba_after(self, log_state, t0, t1, len(ii), itrs, motion_only)
 
             if use_mono:
                 poses = lietorch.SE3(self.poses[:t1][None])
@@ -272,6 +279,9 @@ class DepthVideo:
                                 target.view(-1, ht, wd, 2).permute(0,3,1,2).contiguous(),
                                 weight.view(-1, ht, wd, 2).permute(0,3,1,2).contiguous(), eta,
                                 Hsp, vsp, ii, jj, iip, jjp, t0, t1, lm, ep)
+            if self.config["Options"]["debug"]["pgba_log"]:
+                debug_log.pgba_step(self, it, dx, dz, t0)
+
             # The kernel changes the depths even when the Cholesky factorization fails, for which it returns dx = 0.
             # A failed or non-finite step is undone and ends this call.
             finite = bool(torch.isfinite(dx).all()) and bool(torch.isfinite(self.disps[:t1]).all())

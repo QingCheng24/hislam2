@@ -23,5 +23,7 @@ class TrackBackend:
                                     thresh=self.backend_thresh, backend=True)
 
         graph.update_lowmem(steps=steps)
+        if self.video.config["Options"]["debug"]["global_ba_log"]:
+            self.video.debug_log.global_ba(graph, steps)
         graph.clear_edges()
         self.video.dirty[:t] = True

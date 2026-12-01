@@ -266,6 +266,8 @@ class GSBackEnd(mp.Process):
                     )
 
                 update_gaussian = self.iteration_count % self.gaussian_update_every == self.gaussian_update_offset
+                count_log = self.config["Options"]["debug"]["gaussian_count_log"]
+                n_before = self.gaussians.get_xyz.shape[0]
                 if update_gaussian:
                     self.gaussians.densify_and_prune(
                         self.opt_params.densify_grad_threshold,
@@ -273,12 +275,19 @@ class GSBackEnd(mp.Process):
                         self.gaussian_extent,
                         self.size_threshold,
                     )
+                    if count_log:
+                        print(f"[gaussians] iteration {self.iteration_count}, {len(self.viewpoints)} keyframes: "
+                              f"{n_before} -> {self.gaussians.get_xyz.shape[0]}", flush=True)
 
                 ## Opacity reset
                 self.gaussian_reset = 501
                 if (self.iteration_count % self.gaussian_reset) == 0 and (not update_gaussian):
                     Log("Resetting the opacity of non-visible Gaussians")
                     self.gaussians.reset_opacity_nonvisible(visibility_filter_acm)
+                    if count_log:
+                        low = int((self.gaussians.get_opacity < self.gaussian_th).sum())
+                        print(f"[gaussians] iteration {self.iteration_count}, opacity reset: {low} of {n_before} "
+                              f"below {self.gaussian_th}", flush=True)
 
                 self.gaussians.optimizer.step()
                 self.gaussians.optimizer.zero_grad(set_to_none=True)

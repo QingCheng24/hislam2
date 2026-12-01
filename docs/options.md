@@ -53,3 +53,17 @@ They have no switch. The old behaviour is in the tag `v1.0-baseline`.
 - **3DGS keyframes without depth.** A new keyframe with no depth between 0 and `mapping.max_depth` (100 map units, as before) crashed the map. It is now skipped, and refined poses are written back by timestamp, so a skipped keyframe keeps its tracked pose.
 - **Depth prior scale follows its keyframe.** When a keyframe is removed or inserted, all its data moved to the new slot except `dscales`, the scale of its depth prior. A kept keyframe then started from the scale of the removed one.
 - **Loop closure (PGBA), only with `Tracking.pgba.active: true`.** Stored relative-pose constraints now follow keyframe removal. Loop candidates are passed as frame ids, so they cannot point to the wrong keyframe after a removal. The relative pose of a constraint takes one Gauss-Newton step from pixels inside the image, where the same step was repeated four times before. Constraints that are not finite are dropped, and solve steps that fail or are not finite are undone.
+
+## Debug logs
+
+All off by default. They only read state, so results stay the same, but some are slow. Files are in `<output>/debug`.
+
+| Option | Output | Use it to find |
+|---|---|---|
+| `debug.ba_log` | `ba.csv`, one row per BA call | calls that moved no pose or had non-finite inputs |
+| `debug.edge_log` | `edges.csv`, one row per edge of each frontend BA (large) | edges with large residuals before and after BA, old (inactive) against active ones |
+| `debug.global_ba_log` | `global_ba_edges.csv`, `global_ba_poses_<steps>.npy`, scale change per step in the console | what global BA changed and which edges disagree |
+| `debug.pgba_log` | console | sizes of constraints, loop edges and solve steps of a loop closure |
+| `debug.gaussian_count_log` | console | growth and pruning of the map |
+
+The numbers `large_residual_px`, `confident_weight` and `loop_min_gap` only set the statistics of these logs.

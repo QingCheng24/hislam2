@@ -16,3 +16,14 @@ Options:
     save_stage_trajectories: true         # keyframe poses after the frontend and after global BA
     save_full_tracker_trajectory: false   # all frames after global BA, before 3DGS refinement (extra filler pass)
     pose_plots: false                     # with --gt: trajectory and error plots in <output>/pose_eval
+
+  # ---- Debug logs, results unchanged ----------------------------------------------------------------------------
+  debug:
+    ba_log: false                # debug/ba.csv: every BA call
+    edge_log: false              # debug/edges.csv: every edge of every frontend BA (large)
+    global_ba_log: false         # debug/global_ba_edges.csv, poses after each call, scale change per step
+    pgba_log: false              # size of the loop-closure inputs and steps, in the console
+    gaussian_count_log: false    # number of Gaussians at each densification, in the console
+    large_residual_px: 4.0       # edge_log: residuals above this count as large (1/8-resolution px)
+    confident_weight: 0.1        # global_ba_log, pgba_log: pixels above this weight count as confident
+    loop_min_gap: 30             # pgba_log: edges spanning more keyframes than this count as loop edges
