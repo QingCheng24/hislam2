@@ -167,7 +167,13 @@ class Hi2:
             # after call_gs: the filler upsamples the keyframe depths again
             self.traj_full_tracker = self.traj_filler(self.images).inv().data.cpu().numpy()
         updated_poses = self.gs.finalize()
-        self.video.poses[:self.video.counter.value] = torch.tensor(updated_poses[:,1:])
+        # by timestamp: a keyframe the map skipped (no valid depth) keeps its tracked pose
+        tstamps = self.video.tstamp[:self.video.counter.value].long().tolist()
+        slots = {t: i for i, t in enumerate(tstamps)}
+        for row in updated_poses:
+            self.video.poses[slots[int(row[0])]] = torch.as_tensor(row[1:], dtype=torch.float, device='cuda')
+        if len(updated_poses) < len(tstamps):
+            print(f"[gs] {len(tstamps) - len(updated_poses)} keyframes are not in the map, they keep their tracked pose", flush=True)
 
         traj_full = self.traj_filler(self.images)
         self.gs.eval_rendering(self.images, self.args.gtdepthdir, traj_full.matrix().data, self.video.tstamp[:self.video.counter.value].to(device='cpu'))

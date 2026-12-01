@@ -95,10 +95,22 @@ class GSBackEnd(mp.Process):
                 self.gaussians._rotation[:] = rot.data
 
         w2c = SE3(packet["poses"]).matrix().cuda()
+        max_depth = self.config["Options"]["mapping"]["max_depth"]
+        viewpoint = None
         for i, idx in enumerate(packet['viz_idx']):
             idx = idx.item()
             idx = packet['tstamp'][i].item()
             tstamp = packet['tstamp'][i].item()
+
+            # A keyframe without any usable depth gives an empty point cloud and crashes distCUDA2. A new one is skipped
+            # (a later call adds it if its depth recovers), one the map already holds is only reported.
+            d = packet["depths"][i]
+            if not bool((torch.isfinite(d) & (d > 0) & (d < max_depth)).any()):
+                new = idx not in self.viewpoints
+                Log(f"keyframe {idx}: no depth in (0, {max_depth:g})" + (", skipped" if new and self.initialized else ""))
+                if new and self.initialized:
+                    continue
+
             viewpoint = Camera.init_from_tracking(packet["images"][i]/255.0, packet["depths"][i], packet["normals"][i], w2c[i], idx, self.projection_matrix, self.K, tstamp)
             if idx not in self.current_window:
                 self.current_window = [idx] + self.current_window[:-1] if len(self.current_window) > 10 else [idx] + self.current_window
@@ -117,7 +129,7 @@ class GSBackEnd(mp.Process):
         self.map(self.current_window, iters=10)
         # self.map(self.current_window, iters=1, prune=True)
 
-        if self.use_gui:
+        if self.use_gui and viewpoint is not None:
             keyframes = [self.viewpoints[kf_idx] for kf_idx in self.current_window]
             current_window_dict = {}
             current_window_dict[self.current_window[0]] = self.current_window[1:]

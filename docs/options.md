@@ -50,3 +50,4 @@ The errors are RMSE over all associated poses, without removing outliers. Report
 They have no switch. The old behaviour is in the tag `v1.0-baseline`.
 
 - **Global BA rotation limit.** Keyframe pairs rotated by more than 150° should get no global BA edge. The limit had no effect before, because it was written to a copy of the distances. The number is `global_ba.max_edge_rotation_deg`. The number of first keyframes whose poses stay fixed in global BA is now `global_ba.fixed_poses` (10, as before).
+- **3DGS keyframes without depth.** A new keyframe with no depth between 0 and `mapping.max_depth` (100 map units, as before) crashed the map. It is now skipped, and refined poses are written back by timestamp, so a skipped keyframe keeps its tracked pose.

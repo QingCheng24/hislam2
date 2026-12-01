@@ -8,6 +8,8 @@ Options:
   global_ba:
     fixed_poses: 10              # first keyframes whose poses stay fixed, at least 2 (with 1 the scale is free)
     max_edge_rotation_deg: 150.0 # keyframe pairs rotated by more than this get no global BA edge
+  mapping:
+    max_depth: 100.0             # depth range of new Gaussians, in map units
 
   # ---- Outputs ----------------------------------------------------------------------------------------------
   output:

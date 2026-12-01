@@ -123,7 +123,7 @@ class GaussianModel:
             rgb,
             depth,
             depth_scale=1.0,
-            depth_trunc=100.0,
+            depth_trunc=self.config["Options"]["mapping"]["max_depth"],
             convert_rgb_to_intensity=False,
         )
 
