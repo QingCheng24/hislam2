@@ -111,6 +111,12 @@ def _check_ranges(o):
         if not ok:
             raise SystemExit(f"Options: {text}")
     need(o["global_ba"]["fixed_poses"] >= 2, "global_ba.fixed_poses must be at least 2, otherwise the scale of the map is free")
+    for name in ("frontend_step_check", "global_step_check"):
+        need(o[name]["residual_clip_px"] > 0, f"{name}.residual_clip_px must be above 0")
+    front = o["frontend_step_check"]
+    need(front["max_rejects"] >= 1, "frontend_step_check.max_rejects must be at least 1")
+    need(front["fallback_keyframes"] >= 1, "frontend_step_check.fallback_keyframes must be at least 1")
+    need(all(len(a) == 3 for a in o["global_step_check"]["schedule"]), "global_step_check.schedule needs [lm, ep, depth factor] per attempt")
     need(o["robust_loss"]["delta_px"] > 0, "robust_loss.delta_px must be above 0")
 
 

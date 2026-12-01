@@ -17,6 +17,7 @@ class FactorGraph:
         self.max_factors = max_factors
         self.corr_impl = corr_impl
         self.opt = video.config["Options"]
+        self.full_rejects = 0     # frontend_step_check: calls in a row with every attempt undone
 
         # operator at 1/8 resolution
         self.ht = ht = video.ht // 8
@@ -243,8 +244,11 @@ class FactorGraph:
                 coords_before, _ = self.video.reproject(ii, jj)
 
             # dense bundle adjustment
-            self.video.cuda_ba(target, weight, damping, ii, jj, t0, t1, 
-                itrs=itrs, lm=1e-4, ep=0.1, motion_only=motion_only, use_mono=use_mono)
+            if self.opt["frontend_step_check"]["enabled"] and not motion_only:
+                self.checked_ba(target, weight, damping, ii, jj, t0, t1, itrs, use_mono)
+            else:
+                self.video.cuda_ba(target, weight, damping, ii, jj, t0, t1, 
+                    itrs=itrs, lm=1e-4, ep=0.1, motion_only=motion_only, use_mono=use_mono)
 
             self.video.upsample(torch.unique(self.ii), upmask)
 
@@ -260,6 +264,70 @@ class FactorGraph:
         """ Huber weight min(1, delta / |residual|) per pixel, residual is (..., 2) and the weight (..., 1) """
         r = torch.nan_to_num(residual.norm(dim=-1, keepdim=True), nan=1e6, posinf=1e6)
         return delta / r.clamp(min=delta)
+
+    @torch.no_grad()
+    def weighted_residual(self, ii, jj, target, weight, clip, mask=None):
+        """ weighted mean |target - projection| (1/8-resolution px) and the valid pixels it was taken over """
+        coords, valid = self.video.reproject(ii, jj)
+        w = weight[0].mean(dim=-1)
+        mask = valid.reshape(w.shape).float() if mask is None else mask
+        r = torch.nan_to_num((target - coords)[0].norm(dim=-1), nan=1e6, posinf=1e6).clamp(max=clip)
+        return float((w * mask * r).sum() / (w * mask).sum().clamp(min=1e-9)), mask
+
+    def checked_ba(self, target, weight, damping, ii, jj, t0, t1, itrs, use_mono):
+        """ frontend BA with option frontend_step_check """
+        opt = self.opt["frontend_step_check"]
+        hi = int(max(ii.max().item(), jj.max().item())) + 1 if t1 is None else int(t1)
+        # from slot 0: JDSA can change the depths of all earlier keyframes
+        state = self.video.ba_state(0, hi)
+        residual = lambda: self.weighted_residual(ii, jj, target, weight, opt["residual_clip_px"])[0]
+        r0 = residual()
+
+        if self.full_rejects >= opt["max_rejects"]:
+            # the check must not freeze the tracker, so this call runs unchecked but only moves the newest keyframes
+            self.full_rejects = 0
+            t0 = max(int(t0), hi - opt["fallback_keyframes"])
+            self.video.cuda_ba(target, weight, damping, ii, jj, t0, t1, itrs=itrs, lm=1e-4, ep=0.1, use_mono=use_mono)
+            self.video.restore_ba_state(state, t0)
+            print(f"[stepcheck] unchecked call on keyframes {t0}-{hi - 1}: residual {r0:.3f} -> {residual():.3f} px", flush=True)
+            return
+
+        for attempt, (lm, ep) in enumerate([(1e-4, 0.1)] + [(lm, opt["retry_ep"]) for lm in opt["retry_lm"]]):
+            eta = damping + opt["depth_damping"] * lm if attempt else damping
+            self.video.cuda_ba(target, weight, eta, ii, jj, t0, t1, itrs=itrs, lm=lm, ep=ep, use_mono=use_mono)
+            r1 = residual()
+            keep = not (r1 > opt["max_ratio"] * r0 and r1 - r0 > opt["min_increase_px"])
+            if attempt or not keep:
+                print(f"[stepcheck] attempt {attempt} (lm {lm:g}): residual {r0:.3f} -> {r1:.3f} px, {'kept' if keep else 'undone'}", flush=True)
+            if keep:
+                self.full_rejects = 0
+                return
+            self.video.restore_ba_state(state)
+        self.full_rejects += 1
+
+    def checked_global_ba(self, damping, fixed_poses, t, itrs, step):
+        """ one global BA step with option global_step_check """
+        opt = self.opt["global_step_check"]
+        state = self.video.ba_state(0, t)
+        failed = None     # state after a normal step that moved no pose
+        # the same pixels before and after, so a step cannot lower the residual by making pixels invalid
+        r0, mask = self.weighted_residual(self.ii, self.jj, self.target, self.weight, opt["residual_clip_px"])
+        for attempt, (lm, ep, factor) in enumerate(opt["schedule"]):
+            self.video.cuda_ba(self.target, self.weight, factor * damping, self.ii, self.jj, fixed_poses, t,
+                itrs=itrs, lm=lm, ep=ep, motion_only=False, use_mono=False)
+            moved = bool((self.video.poses[:t] != state["poses"]).any())
+            r1, _ = self.weighted_residual(self.ii, self.jj, self.target, self.weight, opt["residual_clip_px"], mask)
+            keep = moved and not (r1 > opt["max_ratio"] * r0 and r1 - r0 > opt["min_increase_px"])
+            print(f"[gbastep] step {step} attempt {attempt} (lm {lm:g}): residual {r0:.3f} -> {r1:.3f} px, "
+                  f"{'poses moved' if moved else 'no pose moved'}, {'kept' if keep else 'undone'}", flush=True)
+            if keep:
+                return
+            if attempt == 0 and not moved:
+                failed = self.video.ba_state(0, t)
+            self.video.restore_ba_state(state)
+        if failed is not None:
+            self.video.restore_ba_state(failed)     # as without the option
+        print(f"[gbastep] step {step}: all attempts undone{', depths of the normal step kept' if failed is not None else ''}", flush=True)
 
 
     @torch.cuda.amp.autocast(enabled=False)
@@ -307,8 +375,11 @@ class FactorGraph:
             damping = .2 * self.damping[torch.unique(self.ii)].contiguous() + EP
 
             # dense bundle adjustment
-            self.video.cuda_ba(self.target, self.weight, damping, self.ii, self.jj, fixed_poses, t, 
-                itrs=itrs, lm=1e-5, ep=1e-2, motion_only=False, use_mono=False)
+            if self.opt["global_step_check"]["enabled"]:
+                self.checked_global_ba(damping, fixed_poses, t, itrs, step)
+            else:
+                self.video.cuda_ba(self.target, self.weight, damping, self.ii, self.jj, fixed_poses, t, 
+                    itrs=itrs, lm=1e-5, ep=1e-2, motion_only=False, use_mono=False)
 
             if scale_log:
                 debug_log.print_gba_scale(centres0, self.video, t, step, damping)

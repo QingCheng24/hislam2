@@ -220,6 +220,18 @@ class DepthVideo:
         d = d * (1. / self.disps[ii].median())
         return d
 
+    def ba_state(self, lo, hi):
+        """ copy of everything cuda_ba can change in slots lo to hi-1 """
+        return {"lo": lo, "poses": self.poses[lo:hi].clone(), "disps": self.disps[lo:hi].clone(), "dscales": self.dscales[lo:hi].clone()}
+
+    def restore_ba_state(self, state, end=None):
+        """ back to ba_state, with end only the slots before end """
+        lo, n = state["lo"], len(state["poses"])
+        n = n if end is None else min(n, end - lo)
+        with self.get_lock():
+            for name in ("poses", "disps", "dscales"):
+                getattr(self, name)[lo:lo+n] = state[name][:n]
+
     def cuda_ba(self, target, weight, eta, ii, jj, t0=1, t1=None, itrs=2, lm=1e-4, ep=0.1, motion_only=False, use_mono=False):
         with self.get_lock():
 

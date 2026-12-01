@@ -17,6 +17,30 @@ Options:
     enabled: false
     delta_px: 0.3                # residual (1/8-resolution px) above which a pixel is down-weighted, smaller = stronger
 
+  # Undo frontend BA steps that raise the weighted residual, and retry them with more damping.
+  frontend_step_check:
+    enabled: false
+    max_ratio: 1.5               # a step is undone if the residual rises above max_ratio x its value before ...
+    min_increase_px: 0.2         # ... and by more than this (1/8-resolution px)
+    residual_clip_px: 64.0       # larger residuals count as this much, so one pixel cannot decide
+    retry_lm: [1.0, 10.0, 100.0] # relative pose damping of the retries, in order
+    retry_ep: 0.1                # absolute pose damping of the retries
+    depth_damping: 1.0           # retries add depth_damping x lm to the depth damping, 0 = off
+    max_rejects: 3               # after this many calls with every attempt undone, one call runs unchecked
+    fallback_keyframes: 2        # newest keyframes that the unchecked call may move
+
+  # Undo and retry global BA steps that move no pose (failed solve) or raise the weighted residual.
+  global_step_check:
+    enabled: false
+    max_ratio: 1.1               # as in frontend_step_check
+    min_increase_px: 0.02
+    residual_clip_px: 64.0
+    schedule:                    # attempts in order: [lm, ep, factor on the depth damping], the first is the normal step
+      - [1.0e-5, 1.0e-2, 1.0]
+      - [1.0e-4, 1.0e-1, 10.0]
+      - [1.0e-3, 1.0, 100.0]
+      - [1.0e-2, 10.0, 1000.0]
+
   # ---- Outputs ----------------------------------------------------------------------------------------------
   output:
     save_stage_trajectories: true         # keyframe poses after the frontend and after global BA

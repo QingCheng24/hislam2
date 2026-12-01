@@ -107,3 +107,27 @@ All are off by default. The evidence comes from light-field sequences (LiFMCR), 
 **Cost and interactions:** One extra reprojection per BA call. `frontend_step_check` measures its residual with these weights.
 
 **Evidence:** Failed runs fell from 16 to 8 of 84 on LiFMCR. From hi-slam-lf `47844af`.
+
+## frontend_step_check
+
+**What it does:** After each frontend BA, the weighted reprojection residual of its edges is compared with the value before. If it rose too much, poses, depths and depth prior scales are restored, and the step is repeated with more and more damping. If every attempt is undone, nothing changes in that call.
+
+**When to use it:** Tracking suddenly breaks at one point of the sequence.
+
+**Parameters:** A step is undone when the residual rises above `max_ratio` (1.5) times the value before and by more than `min_increase_px` (0.2 px at 1/8 resolution). `residual_clip_px` (64) limits the influence of single pixels. `retry_lm` (1, 10, 100) and `retry_ep` (0.1) damp the pose step of the retries, `depth_damping` (1.0) times lm damps their depth step. After `max_rejects` (3) calls in a row with every attempt undone, one call runs unchecked and moves only the newest `fallback_keyframes` (2), so that tracking cannot freeze.
+
+**Cost and interactions:** Two extra reprojections per BA call, more when a step is retried. The limits were tuned on LiFMCR. Console lines start with `[stepcheck]`.
+
+**Evidence:** With `global_step_check` on 29 LiFMCR sequences: mean Sim3 error 8.45 to 5.17 mm, failed runs 9 to 6. Easy sequences did not change. From hi-slam-lf `e9fe6eb`, `86a7e03`.
+
+## global_step_check
+
+**What it does:** A global BA step that moves no pose (the solver failed) or raises the weighted residual is undone and retried with the next entry of `schedule`. If every attempt fails, the step changes nothing, except that the depths of a normal step that moved no pose are kept, as without the option.
+
+**When to use it:** The trajectory is worse after global BA than before. Compare `traj_kf_frontend.txt` with `traj_kf_tracker.txt`.
+
+**Parameters:** `max_ratio` (1.1), `min_increase_px` (0.02) and `residual_clip_px` (64) as in `frontend_step_check`. `schedule` lists the attempts as `[lm, ep, factor on the depth damping]`. The first entry is the normal step and should stay as it is.
+
+**Cost and interactions:** Two extra reprojections of all edges per step, and a copy of all poses and depths. Every attempt is printed with `[gbastep]`.
+
+**Evidence:** See `frontend_step_check`. From hi-slam-lf `a9c2d3c`.
